@@ -1,0 +1,192 @@
+import AppKit
+import Foundation
+import Observation
+
+nonisolated enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+}
+
+nonisolated enum WindowStyle: String, CaseIterable, Identifiable, Sendable {
+    /// See-through Liquid Glass: the desktop shows through the window, blurred. The default
+    /// on macOS 26 and later; earlier versions always use Standard.
+    case glass
+    /// Solid background: pure black in dark mode, silver in light mode.
+    case standard
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: "Standard"
+        case .glass: "Liquid Glass"
+        }
+    }
+}
+
+/// Where the accent color comes from.
+nonisolated enum AccentStyle: String, CaseIterable, Identifiable, Sendable {
+    /// Silver, like the icon. The default.
+    case silver
+    /// The playing song's cover.
+    case cover
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .silver: "Silver"
+        case .cover: "From the cover"
+        }
+    }
+}
+
+nonisolated enum FolderLayout: String, CaseIterable, Identifiable, Sendable {
+    case grid
+    case list
+
+    var id: String { rawValue }
+}
+
+/// Choices that stay between launches. The Settings window and the toolbar buttons change them.
+@Observable
+final class AppSettings {
+    static let shared = AppSettings()
+
+    var appearance: AppearanceMode {
+        didSet {
+            defaults.set(appearance.rawValue, forKey: Keys.appearance)
+            applyAppearance()
+            onLookChange?()
+        }
+    }
+
+    var windowStyle: WindowStyle {
+        didSet {
+            defaults.set(windowStyle.rawValue, forKey: Keys.windowStyle)
+            onLookChange?()
+        }
+    }
+
+    /// Silver, or the color of the playing song's cover for buttons, progress and lyrics.
+    var accent: AccentStyle {
+        didSet {
+            defaults.set(accent.rawValue, forKey: Keys.accent)
+            onLookChange?()
+        }
+    }
+
+    var usesCoverColors: Bool { accent == .cover }
+
+    /// Liquid Glass needs macOS 26; before that every window is Standard.
+    static var glassAvailable: Bool {
+        if #available(macOS 26, *) {
+            return true
+        }
+        return false
+    }
+
+    /// The window style in use: the setting, or Standard where Liquid Glass isn't available.
+    var effectiveWindowStyle: WindowStyle {
+        Self.glassAvailable ? windowStyle : .standard
+    }
+
+    var isGlass: Bool { effectiveWindowStyle == .glass }
+
+    /// Watch the music folder and pick up added, removed or changed songs on their own.
+    var watchFolder: Bool {
+        didSet { defaults.set(watchFolder, forKey: Keys.watchFolder) }
+    }
+
+    /// Called when the look changes (appearance, window style, accent), for the widget.
+    @ObservationIgnored var onLookChange: (() -> Void)?
+
+    /// The sun/moon button in the toolbar.
+    var showThemeButton: Bool {
+        didSet { defaults.set(showThemeButton, forKey: Keys.themeButton) }
+    }
+
+    var folderLayout: FolderLayout {
+        didSet { defaults.set(folderLayout.rawValue, forKey: Keys.folderLayout) }
+    }
+
+    var showLyrics: Bool {
+        didSet { defaults.set(showLyrics, forKey: Keys.showLyrics) }
+    }
+
+    /// Ask lrclib.net when a song has no lyrics of its own.
+    var lyricsOnline: Bool {
+        didSet { defaults.set(lyricsOnline, forKey: Keys.lyricsOnline) }
+    }
+
+    /// Once a day, let TelemetryDeck count this Mac as a FlacDeck user (UsageCount). Builds
+    /// without a TelemetryDeck app ID send nothing either way.
+    var shareUsageCount: Bool {
+        didSet {
+            defaults.set(shareUsageCount, forKey: Keys.shareUsageCount)
+            if shareUsageCount {
+                UsageCount.sendIfDue()
+            }
+        }
+    }
+
+    @ObservationIgnored private let defaults = UserDefaults.standard
+
+    private enum Keys {
+        static let appearance = "appearance"
+        static let windowStyle = "windowStyle"
+        static let accent = "accent"
+        static let themeButton = "showThemeButton"
+        static let folderLayout = "folderLayout"
+        static let showLyrics = "showLyrics"
+        static let lyricsOnline = "lyricsOnline"
+        static let watchFolder = "watchFolder"
+        static let shareUsageCount = "shareUsageCount"
+    }
+
+    init() {
+        let stored = UserDefaults.standard
+        appearance = AppearanceMode(rawValue: stored.string(forKey: Keys.appearance) ?? "") ?? .system
+        windowStyle = WindowStyle(rawValue: stored.string(forKey: Keys.windowStyle) ?? "") ?? .glass
+        accent = AccentStyle(rawValue: stored.string(forKey: Keys.accent) ?? "") ?? .silver
+        showThemeButton = stored.object(forKey: Keys.themeButton) as? Bool ?? true
+        folderLayout = FolderLayout(rawValue: stored.string(forKey: Keys.folderLayout) ?? "") ?? .grid
+        showLyrics = stored.object(forKey: Keys.showLyrics) as? Bool ?? true
+        lyricsOnline = stored.object(forKey: Keys.lyricsOnline) as? Bool ?? true
+        watchFolder = stored.object(forKey: Keys.watchFolder) as? Bool ?? true
+        shareUsageCount = stored.object(forKey: Keys.shareUsageCount) as? Bool ?? true
+    }
+
+    /// Light or dark for every FlacDeck window, or nil to follow the Mac.
+    func applyAppearance() {
+        switch appearance {
+        case .system:
+            NSApplication.shared.appearance = nil
+        case .light:
+            NSApplication.shared.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// Whether the windows show dark right now, whatever the setting says.
+    var isShowingDark: Bool {
+        NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    /// The toolbar's sun/moon button: switch from what's showing now to the other one.
+    func toggleLightDark() {
+        appearance = isShowingDark ? .light : .dark
+    }
+}

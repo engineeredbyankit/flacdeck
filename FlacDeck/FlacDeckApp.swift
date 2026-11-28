@@ -1,0 +1,159 @@
+import AppKit
+import SwiftUI
+
+/// Starts FlacDeck. macOS 15 added scene options that open the library window at every
+/// launch and keep the mini player closed until asked for; macOS 14 gets the same from
+/// AppKit (see `MainWindow` and `AppDelegate`).
+@main
+enum FlacDeckMain {
+    static func main() {
+        DebugLog.startSession()
+        if #available(macOS 15, *) {
+            FlacDeckApp.main()
+        } else {
+            FlacDeckAppMacOS14.main()
+        }
+    }
+}
+
+@available(macOS 15, *)
+struct FlacDeckApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private let app = AppModel.shared
+
+    var body: some Scene {
+        // Closing the window keeps the music playing; clicking the Dock icon brings it back.
+        WindowGroup("FlacDeck", id: "main") {
+            RootView()
+                .flacDeckEnvironment(app)
+        }
+        .defaultSize(width: 1180, height: 760)
+        // Open the window at every launch, even when the last session ended with it closed.
+        .defaultLaunchBehavior(.presented)
+        .commands {
+            PlaybackCommands(player: app.player, ui: app.ui, settings: app.settings, sleepTimer: app.sleepTimer)
+        }
+
+        // A small window that stays on top of other windows.
+        Window("Mini Player", id: "mini") {
+            MiniPlayerView()
+                .flacDeckEnvironment(app)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .windowLevel(.floating)
+        .defaultPosition(.topTrailing)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
+
+        Settings {
+            SettingsView()
+                .flacDeckEnvironment(app)
+        }
+    }
+}
+
+/// The same windows on macOS 14. The mini player floats and skips state restoration from
+/// AppKit (MiniPlayerView), and the app delegate opens the library window when a launch
+/// brings none back.
+struct FlacDeckAppMacOS14: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private let app = AppModel.shared
+
+    var body: some Scene {
+        WindowGroup("FlacDeck", id: "main") {
+            RootView()
+                .flacDeckEnvironment(app)
+        }
+        .defaultSize(width: 1180, height: 760)
+        .commands {
+            PlaybackCommands(player: app.player, ui: app.ui, settings: app.settings, sleepTimer: app.sleepTimer)
+        }
+
+        Window("Mini Player", id: "mini") {
+            MiniPlayerView()
+                .flacDeckEnvironment(app)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultPosition(.topTrailing)
+        .handlesExternalEvents(matching: [])
+
+        Settings {
+            SettingsView()
+                .flacDeckEnvironment(app)
+        }
+    }
+}
+
+/// The library window. RootView registers its window here, so the mini player and AppKit
+/// code bring that window back instead of opening a second one.
+enum MainWindow {
+    private static let windows = NSHashTable<NSWindow>.weakObjects()
+    /// SwiftUI only gives `openWindow` to views and menus; the menus leave it here.
+    private static var openWindow: OpenWindowAction?
+
+    static func register(_ window: NSWindow) {
+        if !windows.contains(window) {
+            windows.add(window)
+        }
+    }
+
+    static func remember(_ action: OpenWindowAction) {
+        openWindow = action
+    }
+
+    static var isOpen: Bool {
+        windows.allObjects.contains { $0.isVisible || $0.isMiniaturized }
+    }
+
+    /// Brings an open library window to the front, without opening a new one.
+    static func bringForward() {
+        if let window = windows.allObjects.first(where: { $0.isVisible || $0.isMiniaturized }) {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            window.makeKeyAndOrderFront(nil)
+        }
+        NSApplication.shared.activate()
+    }
+
+    #if DEBUG
+    /// Debug command `window close`.
+    static func closeForDebug() {
+        for window in windows.allObjects where window.isVisible || window.isMiniaturized {
+            window.close()
+        }
+    }
+    #endif
+
+    /// Brings the library window to the front, opening it when it's closed.
+    static func show(using action: OpenWindowAction? = nil) {
+        if let window = windows.allObjects.first(where: { $0.isVisible || $0.isMiniaturized }) {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            window.makeKeyAndOrderFront(nil)
+        } else if let open = action ?? openWindow {
+            open(id: "main")
+        }
+        NSApplication.shared.activate()
+    }
+}
+
+extension View {
+    /// Every shared model, for any FlacDeck window.
+    func flacDeckEnvironment(_ app: AppModel) -> some View {
+        self
+            .environment(app)
+            .environment(app.library)
+            .environment(app.player)
+            .environment(app.ui)
+            .environment(app.settings)
+            .environment(app.theme)
+            .environment(app.history)
+            .environment(app.playlists)
+            .environment(app.lyrics)
+            .environment(app.sleepTimer)
+    }
+}

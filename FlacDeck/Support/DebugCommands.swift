@@ -1,0 +1,591 @@
+#if DEBUG
+import AVFoundation
+import AppKit
+import CryptoKit
+import Foundation
+
+/// Debug builds read commands from `.debug/commands.txt` in the project folder, one per line,
+/// so playback can be driven and measured without clicking. Results go to the debug log.
+///
+///     status | devices | library | queue
+///     play <file or folder path> | playall | pause | resume | toggle | next | prev | stop
+///     seek <seconds> | shuffle | repeat | rescan | reveal | view home|folders|songs|now|playlist <id>
+///     search <text> | bench <file> | verify <file>|all
+///     theme system|light|dark | style standard|glass | layout grid|list | accent silver|cover | scrolltest
+///     view albums|artists | album <title> | artist <name> | volume <0-1>|mute | macvolume <0-1> | macmute on|off | pick <n> | sleep <minutes>|song|off
+///     upnext | upnext move <from> <to> | upnext remove <index> | upnext clear | upnext add|next <title words> | shot [name]
+///     lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists | widget [restart|cmd <command>] | watch on|off
+///     window close|status|tables|settings|sidebar|about | openurl <url>
+final class DebugCommands {
+    static let shared = DebugCommands()
+
+    private weak var app: AppModel?
+    private var timer: Timer?
+    private let inbox = DebugLog.folder.appending(path: "commands.txt")
+    private let taken = DebugLog.folder.appending(path: "commands.taken")
+
+    func start(app: AppModel) {
+        self.app = app
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.poll()
+            }
+        }
+        DebugLog.log("Debug commands: append lines to \(inbox.path(percentEncoded: false))")
+    }
+
+    private func poll() {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: inbox.path(percentEncoded: false)) else { return }
+        try? fileManager.removeItem(at: taken)
+        guard (try? fileManager.moveItem(at: inbox, to: taken)) != nil,
+              let text = try? String(contentsOf: taken, encoding: .utf8) else { return }
+        try? fileManager.removeItem(at: taken)
+        let lines = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        for line in lines {
+            run(line)
+        }
+    }
+
+    private func run(_ line: String) {
+        guard let app else { return }
+        let player = app.player
+        let library = app.library
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let command = parts[0].lowercased()
+        let argument = parts.count > 1 ? parts[1] : ""
+        DebugLog.log("cmd> \(line)")
+
+        switch command {
+        case "status":
+            DebugLog.log("player: \(player.isPlaying ? "playing" : "paused") \(player.currentTrack?.title ?? "-") \(Format.time(player.position)) / \(Format.time(player.duration)), queue \(player.entries.count), shuffle \(player.shuffle), repeat \(player.repeatMode.title)")
+            if let note = player.rateNote { DebugLog.log("rate note: \(note)") }
+            player.engine.diagnostics { lines in
+                for line in lines { DebugLog.log("engine: \(line)") }
+            }
+        case "devices":
+            for line in CoreAudioHAL.describeOutputs() { DebugLog.log(line) }
+        case "library":
+            for line in library.summaryLines() { DebugLog.log(line) }
+        case "queue":
+            let current = player.currentIndex
+            for (index, entry) in player.entries.prefix(40).enumerated() {
+                DebugLog.log("\(index == current ? "▶︎" : " ") \(index + 1). \(entry.track.title) [\(entry.track.formatSummary)]")
+            }
+        case "play":
+            play(path: argument)
+        case "playall":
+            player.play(library.tracks, startAt: 0, shuffled: false)
+        case "pause":
+            player.pause()
+        case "resume":
+            player.resume()
+        case "toggle":
+            player.togglePlayPause()
+        case "next":
+            player.next()
+        case "prev":
+            player.previous()
+        case "stop":
+            player.engine.stop()
+        case "seek":
+            if let seconds = Double(argument) { player.seek(to: seconds) }
+        case "shuffle":
+            player.toggleShuffle()
+        case "repeat":
+            player.cycleRepeat()
+        case "rescan":
+            library.rescan(reason: "debug command")
+        case "reveal":
+            app.ui.requestReveal()
+        case "view":
+            if argument.hasPrefix("playlist "), let id = Int64(argument.dropFirst("playlist ".count)) {
+                app.ui.sidebar = .playlist(id)
+                return
+            }
+            switch argument {
+            case "home": app.ui.sidebar = .home
+            case "songs": app.ui.sidebar = .allSongs
+            case "albums": app.ui.sidebar = .albums
+            case "artists": app.ui.sidebar = .artists
+            case "now": app.ui.showNowPlaying = true
+            default: app.ui.sidebar = .folders
+            }
+        case "album":
+            let needle = argument.lowercased()
+            if let album = library.albums.first(where: { $0.title.lowercased().contains(needle) }) {
+                app.ui.open(album: album.id)
+                DebugLog.log("album: \(album.title) by \(album.artist), \(album.trackIDs.count) songs, \(album.format ?? "mixed formats")")
+            } else {
+                DebugLog.log("album: none matches \(argument) (\(library.albums.count) albums)")
+            }
+        case "artist":
+            let needle = argument.lowercased()
+            if let artist = library.artists.first(where: { $0.name.lowercased().contains(needle) }) {
+                app.ui.open(artist: artist.id)
+                DebugLog.log("artist: \(artist.name), \(artist.trackIDs.count) songs, \(artist.albumIDs.count) albums")
+            } else {
+                DebugLog.log("artist: none matches \(argument) (\(library.artists.count) artists)")
+            }
+        case "accent":
+            app.settings.accent = AccentStyle(rawValue: argument) ?? .silver
+        case "volume":
+            // volume <0 to 1> | volume mute
+            if argument == "mute" {
+                player.toggleMute()
+            } else if let value = Double(argument) {
+                player.volume = value
+            }
+            let output = player.outputVolume
+            DebugLog.log("volume: bar \(String(format: "%.3f", player.volume)), "
+                + (player.usesOutputVolume
+                    ? "the Mac's volume for \(CoreAudioHAL.name(of: output.device)): \(output.level.map { String(format: "%.3f", $0) } ?? "?")\(output.isMuted ? ", muted" : "")"
+                    : "FlacDeck's own (the output has no volume macOS can set)"))
+        case "macvolume", "macmute":
+            // macvolume <0 to 1> | macmute on|off: the Mac's volume changed outside FlacDeck,
+            // like the volume keys. The bar should follow.
+            if command == "macvolume", let value = Double(argument) {
+                player.outputVolume.changeFromOutsideForDebug(level: value)
+            } else if command == "macmute" {
+                player.outputVolume.changeFromOutsideForDebug(muted: argument != "off")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                DebugLog.log("\(command): bar now \(String(format: "%.3f", player.volume)), Mac \(player.outputVolume.level.map { String(format: "%.3f", $0) } ?? "?")\(player.outputVolume.isMuted ? ", muted" : "")")
+            }
+        case "pick":
+            // pick <n>: like selecting the first n songs of All Songs and pressing Play.
+            let count = Int(argument) ?? 4
+            let chosen = Set(library.tracks.prefix(count).map(\.id))
+            player.play(library.tracks, chosen: { chosen.contains($0.id) }, context: .allSongs)
+            DebugLog.log("pick: queue of \(player.entries.count), playing \(player.currentTrack?.title ?? "nothing")")
+        case "sleep":
+            switch argument {
+            case "off": app.sleepTimer.cancel()
+            case "song": app.sleepTimer.start(.endOfSong)
+            default:
+                if let minutes = Double(argument) {
+                    // Fractions for testing: "sleep 0.25" is 15 seconds.
+                    app.sleepTimer.start(.minutes(max(Int(minutes.rounded(.up)), 1)))
+                    if minutes < 1 {
+                        app.sleepTimer.debugShorten(to: minutes * 60)
+                    }
+                }
+            }
+            DebugLog.log("sleep: \(app.sleepTimer.summary ?? "off")")
+        case "upnext":
+            let words = argument.split(separator: " ").map(String.init)
+            switch words.first ?? "" {
+            case "move" where words.count == 3:
+                if let from = Int(words[1]), let to = Int(words[2]) {
+                    player.moveUpNext(fromOffsets: IndexSet(integer: from), toOffset: to)
+                }
+            case "remove" where words.count == 2:
+                if let index = Int(words[1]), player.upNext.indices.contains(index) {
+                    player.removeFromUpNext([player.upNext[index].id])
+                }
+            case "clear":
+                player.clearUpNext()
+            case "add", "next":
+                // upnext add <words of a title> | upnext next <words of a title>: like Add to
+                // Queue and Play Next on the first song whose title has those words.
+                let terms = TextFilter.terms(words.dropFirst().joined(separator: " "))
+                if let track = library.tracks.first(where: { TextFilter.matches($0.title, terms) }) {
+                    if words[0] == "add" {
+                        player.addToQueue([track])
+                    } else {
+                        player.playNext([track])
+                    }
+                    DebugLog.log("upnext \(words[0]): \(track.title)")
+                } else {
+                    DebugLog.log("upnext: no song matches")
+                }
+            default:
+                break
+            }
+            let titles = player.upNext.prefix(8).enumerated().map { "\($0.offset). \($0.element.track.title)" }
+            DebugLog.log("upnext (\(player.upNext.count)): " + titles.joined(separator: " | "))
+        case "shot":
+            Self.snapshotWindows(name: argument.isEmpty ? "shot" : argument)
+        case "theme":
+            app.settings.appearance = AppearanceMode(rawValue: argument) ?? .system
+        case "style":
+            app.settings.windowStyle = WindowStyle(rawValue: argument) ?? .glass
+        case "layout":
+            app.settings.folderLayout = FolderLayout(rawValue: argument) ?? .grid
+        case "scrolltest":
+            NotificationCenter.default.post(name: .flacDeckScrollTest, object: nil)
+        case "lyrics" where argument == "download":
+            app.lyrics.downloadAll(library.tracks)
+        case "lyrics" where argument.hasPrefix("probe "):
+            // lyrics probe <text>: what lrclib.net's free-text search returns for <text>.
+            let query = String(argument.dropFirst("probe ".count))
+            Task {
+                let records = await LRCLib.search(query: query) ?? []
+                DebugLog.log("probe \(query): \(records.count) results")
+                for record in records.prefix(20) {
+                    let kind = record.syncedLyrics?.isEmpty == false ? "synced" : (record.plainLyrics?.isEmpty == false ? "plain" : (record.instrumental == true ? "instrumental" : "empty"))
+                    DebugLog.log("  \(record.trackName ?? "?") | \(record.artistName ?? "?") | \(record.albumName ?? "?") | \(Format.time(record.duration ?? 0)) | \(kind)")
+                }
+            }
+        case "lyrics" where argument == "verify":
+            // Saved lrclib.net lyrics that never sing a word of their song's title: worth a look.
+            let tracks = library.tracks
+            Task.detached {
+                var odd = 0, checked = 0
+                for track in tracks {
+                    guard let lyrics = LyricsCache.read(track.path)?.lyrics, lyrics.source.hasPrefix("lrclib"), !lyrics.instrumental else { continue }
+                    checked += 1
+                    let title = LRCLib.titleVariants(track.title).last ?? track.title
+                    if !LRCLib.mentionsTitle(lyrics, title: title) {
+                        odd += 1
+                        DebugLog.log("  title not sung: \(track.title) | \(track.displayArtist) | \(lyrics.source)")
+                    }
+                }
+                DebugLog.log("lyrics verify: \(checked) from lrclib.net, \(odd) never sing a title word")
+            }
+        case "lyrics" where argument == "deleteall":
+            app.lyrics.deleteAllSaved()
+            app.lyrics.show(player.currentTrack)
+        case "lyrics" where argument == "missing":
+            DebugLog.log("lyrics missing: \(app.lyrics.missingTracks.count)")
+            for track in app.lyrics.missingTracks {
+                DebugLog.log("  \(track.title) | \(track.displayArtist) | \(track.album) | \(Format.time(track.duration))")
+            }
+        case "widget" where argument.hasPrefix("run "):
+            // Like a widget button: widget run toggle|next|shuffle|repeat|seek:0.5|playlist:<id>
+            if let widgetCommand = WidgetCommand(message: String(argument.dropFirst("run ".count))) {
+                Task { await WidgetCommandRunner.run(widgetCommand) }
+            } else {
+                DebugLog.log("widget: unknown command")
+            }
+        case "widget" where argument.hasPrefix("cmd "):
+            // widget cmd toggle|next|previous|shuffle|repeat|seek:0.5|playlist:<id>
+            if let widgetCommand = WidgetCommand(message: String(argument.dropFirst("cmd ".count))) {
+                app.runWidgetCommand(widgetCommand)
+            } else {
+                DebugLog.log("widget: unknown command")
+            }
+        case "widget" where argument == "restart":
+            Task.detached(priority: .utility) {
+                WidgetBridge.restartWidgetProcess()
+            }
+        case "widget":
+            let file = WidgetBridge.folder.appending(path: "now-playing.json")
+            DebugLog.log("widget: \((try? String(contentsOf: file, encoding: .utf8)) ?? "no file")")
+        case "window":
+            // window close | window status | window tables | window settings | window sidebar | window about
+            if argument == "close" {
+                MainWindow.closeForDebug()
+            }
+            if argument == "settings", let appMenu = NSApplication.shared.mainMenu?.items.first?.submenu,
+               let index = appMenu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
+                // The same menu item as ⌘,
+                appMenu.performActionForItem(at: index)
+            }
+            if argument == "sidebar" {
+                Self.snapshotTableRows()
+            }
+            if argument == "about" {
+                PlaybackCommands.showAbout()
+            }
+            if argument == "tables" {
+                // The tables and lists in each window, with their row counts (the sidebar is one).
+                for window in NSApplication.shared.windows where window.isVisible {
+                    var tables: [NSTableView] = []
+                    func collect(_ view: NSView) {
+                        if let table = view as? NSTableView { tables.append(table) }
+                        view.subviews.forEach(collect)
+                    }
+                    if let root = window.contentView?.superview ?? window.contentView { collect(root) }
+                    for table in tables {
+                        let frame = table.convert(table.bounds, to: nil)
+                        DebugLog.log("window \(window.title): \(type(of: table)) rows \(table.numberOfRows), at x \(Int(frame.minX)) w \(Int(frame.width)) h \(Int(frame.height)), hidden \(table.isHiddenOrHasHiddenAncestor)")
+                    }
+                }
+            }
+            DebugLog.log("window: open \(MainWindow.isOpen), FlacDeck active \(NSApplication.shared.isActive)")
+        case "openurl":
+            // openurl flacdeck://open: macOS hands the URL to FlacDeck, like a widget click.
+            if let url = URL(string: argument) {
+                NSWorkspace.shared.open(url)
+                DebugLog.log("openurl: asked macOS to open \(url.absoluteString)")
+            }
+        case "watch":
+            app.settings.watchFolder = argument != "off"
+            library.setWatching(argument != "off")
+            DebugLog.log("watching: \(library.isWatching)")
+        case "lyrics":
+            switch app.lyrics.state {
+            case .found(let lyrics):
+                DebugLog.log("lyrics: \(lyrics.synced ? "synced" : "plain"), \(lyrics.lines.count) lines from \(lyrics.source); first: \(lyrics.lines.first?.text ?? "")")
+            case .missing:
+                DebugLog.log("lyrics: none found")
+            case .loading, .idle:
+                DebugLog.log("lyrics: \(app.lyrics.state == .loading ? "loading" : "idle")")
+            }
+        case "history":
+            let summary = app.history.summary
+            DebugLog.log("history: \(summary.totalPlays) plays, week \(Int(summary.weekSeconds)) s / \(summary.weekPlays) plays, recent \(summary.recent.count), contexts \(summary.contexts.map(\.context.key).joined(separator: ", "))")
+        case "playlists":
+            for playlist in app.playlists.playlists {
+                DebugLog.log("playlist \(playlist.id): \(playlist.name), \(app.playlists.paths(in: playlist.id).count) songs")
+            }
+        case "playlist":
+            // playlist new <name> | add <id> <count> | delete <id> | play <id>
+            let words = argument.split(separator: " ", maxSplits: 2).map(String.init)
+            guard let action = words.first else { return }
+            let id = words.count > 1 ? Int64(words[1]) : nil
+            switch action {
+            case "new":
+                let made = app.playlists.create(named: words.dropFirst().joined(separator: " "))
+                DebugLog.log("playlist made: \(made.map(String.init) ?? "failed")")
+            case "add":
+                if let id, words.count > 2, let count = Int(words[2]) {
+                    app.playlists.add(paths: library.tracks.shuffled().prefix(count).map(\.path), to: id)
+                    DebugLog.log("playlist \(id) now has \(app.playlists.paths(in: id).count) songs")
+                }
+            case "delete":
+                if let id {
+                    app.playlists.delete(id)
+                    DebugLog.log("playlist \(id) deleted")
+                }
+            case "play":
+                if let id {
+                    player.play(app.playlists.tracks(in: id, library: library), startAt: 0, shuffled: false, context: .playlist(id))
+                }
+            default:
+                DebugLog.log("playlist: unknown action \(action)")
+            }
+        case "search":
+            let results = library.search(argument)
+            DebugLog.log("search “\(argument)”: \(results.count) results: " + results.prefix(8).map(\.title).joined(separator: " | "))
+        case "bench":
+            Self.bench(path: argument)
+        case "verify":
+            let paths = argument == "all" ? library.tracks.filter { $0.codec == "FLAC" }.map(\.path) : [argument]
+            Self.verify(paths: paths)
+        default:
+            DebugLog.log("unknown command: \(command)")
+        }
+    }
+
+    /// `shot` leaves out the sidebar's rows, so this draws each list's rows one under the
+    /// other into .debug/shots/rows-<n>.png, on gray.
+    private static func snapshotTableRows() {
+        let folder = DebugLog.folder.appending(path: "shots", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var tables: [NSTableView] = []
+        func collect(_ view: NSView) {
+            if let table = view as? NSTableView { tables.append(table) }
+            view.subviews.forEach(collect)
+        }
+        for window in NSApplication.shared.windows where window.isVisible {
+            if let root = window.contentView?.superview ?? window.contentView { collect(root) }
+        }
+        for (number, table) in tables.enumerated() {
+            var rows: [NSBitmapImageRep] = []
+            for row in 0..<table.numberOfRows {
+                guard let rowView = table.rowView(atRow: row, makeIfNecessary: false),
+                      let rep = rowView.bitmapImageRepForCachingDisplay(in: rowView.bounds) else { continue }
+                rowView.cacheDisplay(in: rowView.bounds, to: rep)
+                rows.append(rep)
+            }
+            let width = rows.map(\.pixelsWide).max() ?? 0
+            let height = rows.reduce(0) { $0 + $1.pixelsHigh }
+            guard width > 0, height > 0,
+                  let canvas = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let context = NSGraphicsContext(bitmapImageRep: canvas) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            NSColor(white: 0.25, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: width, height: height).fill()
+            var top = height
+            for rep in rows {
+                top -= rep.pixelsHigh
+                rep.draw(in: NSRect(x: 0, y: top, width: rep.pixelsWide, height: rep.pixelsHigh), from: .zero,
+                         operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            let url = folder.appending(path: "rows-\(number).png")
+            if let data = canvas.representation(using: .png, properties: [:]) {
+                try? data.write(to: url)
+                DebugLog.log("shot: \(url.lastPathComponent), \(rows.count) rows")
+            }
+        }
+    }
+
+    /// Saves each visible window as a PNG in .debug/shots, as AppKit draws it (Liquid Glass
+    /// and other effects behind the window don't show).
+    private static func snapshotWindows(name: String) {
+        let folder = DebugLog.folder.appending(path: "shots", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for window in NSApplication.shared.windows where window.isVisible {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let title = window.title.isEmpty ? "window\(window.windowNumber)" : window.title
+            let safe = title.replacingOccurrences(of: "/", with: "-")
+            let url = folder.appending(path: "\(name)-\(safe).png")
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: url)
+                DebugLog.log("shot: \(url.lastPathComponent) \(Int(view.bounds.width))x\(Int(view.bounds.height))")
+            }
+        }
+    }
+
+    private func play(path: String) {
+        guard let app else { return }
+        let library = app.library
+        let normalized = AppPaths.normalized(URL(fileURLWithPath: path))
+        if let folder = library.folder(at: normalized) {
+            app.player.play(library.allSongs(under: folder), startAt: 0, shuffled: false)
+        } else if let track = library.track(path: normalized) {
+            let folderSongs = library.folder(at: track.folder).map { library.songs(in: $0) } ?? [track]
+            let index = folderSongs.firstIndex(where: { $0.path == track.path }) ?? 0
+            app.player.play(folderSongs, startAt: index, shuffled: false)
+        } else {
+            // Not in the library (test files): read the file, or every file in the folder, and play that.
+            let player = app.player
+            Task {
+                let tracks = await Self.readOutsideLibrary(normalized)
+                if tracks.isEmpty {
+                    DebugLog.log("no playable files at \(normalized)")
+                } else {
+                    DebugLog.log("playing \(tracks.count) file(s) from outside the library")
+                    player.play(tracks, startAt: 0, shuffled: false)
+                }
+            }
+        }
+    }
+
+    nonisolated private static func readOutsideLibrary(_ path: String) async -> [Track] {
+        let url = URL(fileURLWithPath: path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return [] }
+        let files: [LibraryScanner.FileInfo]
+        if isDirectory.boolValue {
+            files = LibraryScanner.listAudioFiles(in: url)
+                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        } else {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            files = [LibraryScanner.FileInfo(url: url, path: path, size: Int64(values?.fileSize ?? 0),
+                                             modifiedAt: values?.contentModificationDate?.timeIntervalSince1970 ?? 0)]
+        }
+        var tracks: [Track] = []
+        for (index, file) in files.enumerated() {
+            if var track = await LibraryScanner.readTrack(file, existing: nil, now: Date().timeIntervalSince1970) {
+                track.rowID = -Int64(index + 1)
+                tracks.append(track)
+            }
+        }
+        return tracks
+    }
+
+    // MARK: Measurements (background)
+
+    /// How long opening, seeking and decoding take with the current decoder.
+    nonisolated static func bench(path: String) {
+        Task.detached(priority: .userInitiated) {
+            let url = URL(fileURLWithPath: path)
+            do {
+                var started = Date()
+                let decoder = try DecoderFactory.open(url)
+                DebugLog.log("bench: open \(milliseconds(since: started)) ms, \(decoder.lengthFrames) frames at \(decoder.sampleRate) Hz, \(decoder.channelCount) ch")
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: decoder.processingFormat, frameCapacity: 4096) else { return }
+                for fraction in [0.1, 0.5, 0.9, 0.98, 0.05] {
+                    started = Date()
+                    try decoder.seek(to: Int64(Double(decoder.lengthFrames) * fraction))
+                    _ = try decoder.read(into: buffer, frames: 4096)
+                    DebugLog.log("bench: seek to \(Int(fraction * 100))% and decode 4096 frames: \(milliseconds(since: started)) ms")
+                }
+                try decoder.seek(to: 0)
+                started = Date()
+                var total = 0
+                while true {
+                    let frames = try decoder.read(into: buffer, frames: 4096)
+                    if frames == 0 { break }
+                    total += frames
+                }
+                let seconds = Date().timeIntervalSince(started)
+                let audioSeconds = Double(total) / decoder.sampleRate
+                DebugLog.log("bench: decoded \(String(format: "%.1f", audioSeconds)) s of audio in \(String(format: "%.2f", seconds)) s (\(Int(audioSeconds / max(seconds, 0.001)))× real time)")
+            } catch {
+                DebugLog.log("bench: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Decodes FLAC files fully and compares the samples with the MD5 checksum stored in each
+    /// file's header. A match means the decoder's output is bit-exact.
+    nonisolated static func verify(paths: [String]) {
+        Task.detached(priority: .utility) {
+            var matched = 0
+            var mismatched: [String] = []
+            var skipped = 0
+            let started = Date()
+            for (index, path) in paths.enumerated() {
+                let url = URL(fileURLWithPath: path)
+                switch verifyOne(url) {
+                case .some(true): matched += 1
+                case .some(false): mismatched.append(url.lastPathComponent)
+                case .none: skipped += 1
+                }
+                if (index + 1) % 25 == 0 {
+                    DebugLog.log("verify: \(index + 1) of \(paths.count) checked")
+                }
+            }
+            DebugLog.log("verify: \(matched) match, \(mismatched.count) differ, \(skipped) without a checksum or unreadable, \(Int(Date().timeIntervalSince(started))) s")
+            for name in mismatched.prefix(20) {
+                DebugLog.log("verify: differs: \(name)")
+            }
+        }
+    }
+
+    /// true = samples match the header's MD5, false = they don't, nil = no checksum / can't read.
+    nonisolated private static func verifyOne(_ url: URL) -> Bool? {
+        guard let metadata = try? FLACMetadata.read(from: url, includePictures: false),
+              metadata.md5.contains(where: { $0 != 0 }),
+              let decoder = try? DecoderFactory.open(url),
+              let buffer = AVAudioPCMBuffer(pcmFormat: decoder.processingFormat, frameCapacity: 8192) else { return nil }
+        let bits = metadata.bitsPerSample
+        let bytesPerSample = (bits + 7) / 8
+        let scale = Double(1 << (bits - 1))
+        let channels = Int(decoder.processingFormat.channelCount)
+        var hasher = Insecure.MD5()
+        var bytes = [UInt8](repeating: 0, count: 8192 * channels * bytesPerSample)
+        do {
+            while true {
+                let frames = try decoder.read(into: buffer, frames: 8192)
+                if frames == 0 { break }
+                guard let data = buffer.floatChannelData else { return nil }
+                var offset = 0
+                for frame in 0..<frames {
+                    for channel in 0..<channels {
+                        let value = (Double(data[channel][frame]) * scale).rounded()
+                        let sample = Int32(max(-scale, min(scale - 1, value)))
+                        for byte in 0..<bytesPerSample {
+                            bytes[offset] = UInt8(truncatingIfNeeded: sample >> (8 * byte))
+                            offset += 1
+                        }
+                    }
+                }
+                bytes.withUnsafeBufferPointer { pointer in
+                    hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: UnsafeRawBufferPointer(pointer)[0..<offset]))
+                }
+            }
+        } catch {
+            return nil
+        }
+        let digest = Data(hasher.finalize())
+        return digest == metadata.md5
+    }
+
+    nonisolated private static func milliseconds(since date: Date) -> Int {
+        Int(Date().timeIntervalSince(date) * 1000)
+    }
+}
+#endif

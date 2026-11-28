@@ -1,0 +1,123 @@
+import AppKit
+import SwiftUI
+
+/// One song in a list: number (or a speaker when it's playing), cover, title, artist, format, length.
+struct SongRow: View {
+    let track: Track
+    var number: Int?
+    var showsAlbum = false
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        let isCurrent = player.currentTrack?.path == track.path
+        HStack(spacing: 12) {
+            ZStack(alignment: .trailing) {
+                if isCurrent {
+                    Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tint)
+                } else if let number {
+                    Text("\(number)")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.secondaryText)
+                }
+            }
+            .frame(width: 24, alignment: .trailing)
+
+            ArtworkView(track: track, size: 36, cornerRadius: 6)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title)
+                    .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                Text(showsAlbum ? "\(track.displayArtist) — \(track.displayAlbum)" : track.displayArtist)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            FormatChip(text: track.formatSummary, small: true)
+            Text(Format.time(track.duration))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(palette.secondaryText)
+                .frame(width: 44, alignment: .trailing)
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Right-click menu items for songs.
+struct SongMenu: View {
+    let tracks: [Track]
+    @Environment(PlayerController.self) private var player
+    @Environment(PlaylistModel.self) private var playlists
+    @Environment(LibraryModel.self) private var library
+    @Environment(UIState.self) private var ui
+
+    var body: some View {
+        if let first = tracks.first {
+            Button("Play Next") {
+                player.playNext(tracks)
+            }
+            Button("Add to Queue") {
+                player.addToQueue(tracks)
+            }
+            Menu("Add to Playlist") {
+                ForEach(playlists.playlists) { playlist in
+                    Button(playlist.name) {
+                        playlists.add(paths: tracks.map(\.path), to: playlist.id)
+                    }
+                }
+                if !playlists.playlists.isEmpty {
+                    Divider()
+                }
+                Button("New Playlist") {
+                    playlists.create(named: "New Playlist", paths: tracks.map(\.path))
+                }
+            }
+            if tracks.count == 1 {
+                Divider()
+                if let album = library.album(of: first) {
+                    Button("Go to Album") {
+                        ui.open(album: album.id)
+                    }
+                }
+                let artists = Catalog.artistNames(of: first)
+                if artists.count == 1, let name = artists.first {
+                    Button("Go to Artist") {
+                        ui.open(artist: Catalog.artistID(name))
+                    }
+                } else if artists.count > 1 {
+                    Menu("Go to Artist") {
+                        ForEach(artists, id: \.self) { name in
+                            Button(name) {
+                                ui.open(artist: Catalog.artistID(name))
+                            }
+                        }
+                    }
+                }
+                Button("Go to Folder") {
+                    ui.open(folder: first.folder)
+                }
+            }
+            Divider()
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting(tracks.map(\.url))
+            }
+            Button("Copy File Path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(tracks.map(\.path).joined(separator: "\n"), forType: .string)
+            }
+            .disabled(first.path.isEmpty)
+        }
+    }
+}

@@ -1,0 +1,891 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import Observation
+import SwiftUI
+
+/// An sRGB color as plain numbers, so it can be worked out off the main thread.
+nonisolated struct RGB: Equatable, Sendable {
+    var red: Double
+    var green: Double
+    var blue: Double
+
+    var color: Color {
+        Color(.sRGB, red: red, green: green, blue: blue, opacity: 1)
+    }
+
+    var nsColor: NSColor {
+        NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+    }
+
+    /// "#RRGGBB", for the desktop widget.
+    var hex: String {
+        func byte(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+        return String(format: "#%02lX%02lX%02lX", byte(red), byte(green), byte(blue))
+    }
+
+    /// Relative luminance, as WCAG defines it for contrast.
+    var luminance: Double {
+        func channel(_ value: Double) -> Double {
+            value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+    }
+
+    func contrast(with other: Double) -> Double {
+        let mine = luminance
+        return (max(mine, other) + 0.05) / (min(mine, other) + 0.05)
+    }
+}
+
+nonisolated struct HSL: Sendable {
+    var hue: Double
+    var saturation: Double
+    var lightness: Double
+
+    init(rgb: RGB) {
+        let high = max(rgb.red, rgb.green, rgb.blue)
+        let low = min(rgb.red, rgb.green, rgb.blue)
+        lightness = (high + low) / 2
+        let delta = high - low
+        if delta < 0.000_1 {
+            hue = 0
+            saturation = 0
+            return
+        }
+        saturation = lightness > 0.5 ? delta / (2 - high - low) : delta / (high + low)
+        var h: Double
+        if high == rgb.red {
+            h = (rgb.green - rgb.blue) / delta + (rgb.green < rgb.blue ? 6 : 0)
+        } else if high == rgb.green {
+            h = (rgb.blue - rgb.red) / delta + 2
+        } else {
+            h = (rgb.red - rgb.green) / delta + 4
+        }
+        h /= 6
+        hue = h
+    }
+
+    var rgb: RGB {
+        if saturation < 0.000_1 {
+            return RGB(red: lightness, green: lightness, blue: lightness)
+        }
+        let q = lightness < 0.5 ? lightness * (1 + saturation) : lightness + saturation - lightness * saturation
+        let p = 2 * lightness - q
+        func channel(_ t0: Double) -> Double {
+            var t = t0
+            if t < 0 { t += 1 }
+            if t > 1 { t -= 1 }
+            if t < 1.0 / 6 { return p + (q - p) * 6 * t }
+            if t < 1.0 / 2 { return q }
+            if t < 2.0 / 3 { return p + (q - p) * (2.0 / 3 - t) * 6 }
+            return p
+        }
+        return RGB(red: channel(hue + 1.0 / 3), green: channel(hue), blue: channel(hue - 1.0 / 3))
+    }
+
+    /// Moves the lightness until the color reads on a black (0) or white (1) background.
+    func readable(onBackgroundLuminance background: Double, minimumContrast: Double) -> RGB {
+        var candidate = self
+        if background < 0.5 {
+            candidate.lightness = max(candidate.lightness, 0.55)
+            while candidate.rgb.contrast(with: background) < minimumContrast && candidate.lightness < 0.95 {
+                candidate.lightness += 0.02
+            }
+        } else {
+            candidate.lightness = min(candidate.lightness, 0.45)
+            while candidate.rgb.contrast(with: background) < minimumContrast && candidate.lightness > 0.08 {
+                candidate.lightness -= 0.02
+            }
+        }
+        return candidate.rgb
+    }
+}
+
+/// The two accent colors taken from a cover: a bright one that reads on black and a
+/// deeper one that reads on white.
+nonisolated struct CoverTint: Equatable, Sendable {
+    var onDark: RGB
+    var onLight: RGB
+}
+
+nonisolated enum CoverPalette {
+    /// The cover's most vivid common color, made readable for each background.
+    /// Nil for black-and-white covers, which keep the silver accent.
+    static func tint(from image: CGImage) -> CoverTint? {
+        let size = 32
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+        guard let data = context.data else { return nil }
+        let pixels = data.bindMemory(to: UInt8.self, capacity: size * size * 4)
+
+        // Twelve hue buckets. Vivid pixels count more, grey and near-black/white ones not at all.
+        var weights = [Double](repeating: 0, count: 12)
+        var reds = [Double](repeating: 0, count: 12)
+        var greens = [Double](repeating: 0, count: 12)
+        var blues = [Double](repeating: 0, count: 12)
+        for index in 0..<(size * size) {
+            let red = Double(pixels[index * 4]) / 255
+            let green = Double(pixels[index * 4 + 1]) / 255
+            let blue = Double(pixels[index * 4 + 2]) / 255
+            let hsl = HSL(rgb: RGB(red: red, green: green, blue: blue))
+            guard hsl.saturation > 0.22, hsl.lightness > 0.12, hsl.lightness < 0.9 else { continue }
+            let bucket = min(Int(hsl.hue * 12), 11)
+            let weight = hsl.saturation * hsl.saturation
+            weights[bucket] += weight
+            reds[bucket] += red * weight
+            greens[bucket] += green * weight
+            blues[bucket] += blue * weight
+        }
+        guard let best = weights.indices.max(by: { weights[$0] < weights[$1] }), weights[best] > 4 else { return nil }
+        let weight = weights[best]
+        var hsl = HSL(rgb: RGB(red: reds[best] / weight, green: greens[best] / weight, blue: blues[best] / weight))
+        hsl.saturation = min(max(hsl.saturation, 0.5), 0.9)
+        return CoverTint(
+            onDark: hsl.readable(onBackgroundLuminance: 0, minimumContrast: 5),
+            onLight: hsl.readable(onBackgroundLuminance: 1, minimumContrast: 5)
+        )
+    }
+}
+
+/// The playing song's cover color, shared by every window. With the Silver accent it only
+/// shows as the glow behind the artwork; with From the cover it's the accent too.
+@Observable
+final class ThemeModel {
+    private(set) var tint: CoverTint?
+    /// Called when the color changes, for the desktop widget.
+    @ObservationIgnored var onTintChange: (() -> Void)?
+    @ObservationIgnored private var path: String?
+    @ObservationIgnored private var cache: [String: CoverTint] = [:]
+    @ObservationIgnored private var plain = Set<String>()
+
+    func update(for track: Track?) {
+        guard let track else {
+            path = nil
+            return
+        }
+        guard track.path != path else { return }
+        path = track.path
+        let key = track.path
+        if let cached = cache[key] {
+            set(cached)
+            return
+        }
+        if plain.contains(key) {
+            set(nil)
+            return
+        }
+        Task {
+            let image = await ArtworkStore.shared.cgImage(for: track, pixelSize: 96)
+            let result = await Task.detached(priority: .utility) { () -> CoverTint? in
+                guard let image else { return nil }
+                return CoverPalette.tint(from: image)
+            }.value
+            if let result {
+                cache[key] = result
+            } else {
+                plain.insert(key)
+            }
+            if path == key {
+                set(result)
+            }
+        }
+    }
+
+    private func set(_ newTint: CoverTint?) {
+        guard newTint != tint else { return }
+        withAnimation(.easeInOut(duration: 0.5)) {
+            tint = newTint
+        }
+        onTintChange?()
+    }
+
+    /// The cover's color for this appearance, if the cover has one.
+    func coverColor(for scheme: ColorScheme) -> Color? {
+        tint.map { (scheme == .dark ? $0.onDark : $0.onLight).color }
+    }
+
+    /// The accent: silver, or the cover's color when the setting asks for it and the cover has one.
+    func accent(for scheme: ColorScheme, settings: AppSettings) -> Color {
+        if settings.usesCoverColors, let color = coverColor(for: scheme) {
+            return color
+        }
+        return Palette(scheme, glass: settings.isGlass).silver
+    }
+
+    /// The silver accent as the widget needs it: one color for black, one for silver.
+    static let silver = CoverTint(onDark: RGB(red: 0.914, green: 0.922, blue: 0.937),
+                                  onLight: RGB(red: 0.106, green: 0.110, blue: 0.122))
+
+    /// The accent for dark and light backgrounds, for the desktop widget.
+    func accentPair(settings: AppSettings) -> CoverTint {
+        if settings.usesCoverColors, let tint {
+            return tint
+        }
+        return Self.silver
+    }
+}
+
+/// Puts the accent on everything inside, as `.tint`.
+struct SongTint: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.tint(theme.accent(for: scheme, settings: settings))
+    }
+}
+
+/// The window behind everything: pure black, silver, or Liquid Glass that shows the desktop.
+struct WindowBackground: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let palette = Palette(scheme)
+        if #available(macOS 15, *) {
+            if settings.isGlass {
+                content.containerBackground(for: .window) {
+                    GlassBackground()
+                }
+            } else {
+                content.containerBackground(palette.windowBackground, for: .window)
+            }
+        } else {
+            content.background {
+                palette.windowBackground
+                    .ignoresSafeArea()
+            }
+        }
+    }
+}
+
+/// Frosted glass that shows the desktop behind the window, blurred. Unlike SwiftUI's
+/// materials it stays glass when another app is in front (macOS flattens those to grey).
+/// In dark mode it's dimmed a little more, so white text reads over any wallpaper.
+struct GlassBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            VisualEffect()
+            if scheme == .dark {
+                Color.black.opacity(0.32)
+            } else {
+                Color.white.opacity(0.18)
+            }
+        }
+    }
+}
+
+struct VisualEffect: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// Reaches the AppKit window a SwiftUI view is in, to set what SwiftUI can't.
+struct WindowConfigurator: NSViewRepresentable {
+    let configure: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            if let window = view?.window {
+                configure(window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        if let window = view.window {
+            configure(window)
+        }
+    }
+}
+
+/// Sheets match the window: frosted with Liquid Glass, solid black or silver otherwise.
+struct SheetBackground: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        if settings.isGlass {
+            content.presentationBackground(.regularMaterial)
+        } else {
+            content.presentationBackground(Palette(scheme).windowTop)
+        }
+    }
+}
+
+extension View {
+    func songTint() -> some View {
+        modifier(SongTint())
+    }
+
+    func windowBackground() -> some View {
+        modifier(WindowBackground())
+    }
+
+    func sheetBackground() -> some View {
+        modifier(SheetBackground())
+    }
+
+    /// Lists and tables let the window background show (black, silver or glass).
+    func clearScrollBackground() -> some View {
+        scrollContentBackground(.hidden)
+    }
+
+    /// The cover's color as a soft glow behind artwork (a plain shadow when it has none).
+    func coverGlow(_ color: Color?, scheme: ColorScheme, radius: CGFloat = 45, y: CGFloat = 30) -> some View {
+        let glow = color.map { $0.opacity(scheme == .dark ? 0.24 : 0.30) }
+            ?? (scheme == .dark ? Color.black.opacity(0.6) : Color(hex: 0x14161A, opacity: 0.22))
+        return shadow(color: glow, radius: radius, y: y)
+    }
+}
+
+// MARK: Metal controls
+
+/// Presses in a little and dims when off.
+struct MetalPressStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .brightness(configuration.isPressed ? -0.05 : 0)
+            .opacity(isEnabled ? 1 : 0.45)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// The play and pause button.
+struct PlayPauseButton: View {
+    let diameter: CGFloat
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button {
+            player.togglePlayPause()
+        } label: {
+            MetalDisc(diameter: diameter,
+                      symbol: player.isPlaying ? "pause.fill" : "play.fill",
+                      tint: settings.usesCoverColors ? theme.coverColor(for: scheme) : nil)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(MetalPressStyle())
+        .disabled(!player.hasQueue)
+        .help(player.isPlaying ? "Pause" : "Play")
+        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+    }
+}
+
+/// A thin bar for progress or volume: silver fill (or the song's color) and an optional
+/// metal knob. Click or drag anywhere on it to set the value.
+struct MetalBar: View {
+    @Binding var value: Double
+    var height: CGFloat = 3
+    /// The knob's size; 0 shows it only while the pointer is over the bar.
+    var knob: CGFloat = 0
+    var accessibilityName = "Value"
+    var accessibilityText: (Double) -> String = { "\(Int(($0 * 100).rounded())) percent" }
+    var onEditingChanged: (Bool) -> Void = { _ in }
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+    @State private var dragging = false
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        let knobSize = knob > 0 ? knob : 11
+        let showsKnob = isEnabled && (knob > 0 || hovering || dragging)
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            let x = width * min(max(value, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.track)
+                    .frame(height: height)
+                Capsule()
+                    .fill(fillStyle(palette))
+                    .frame(width: x, height: height)
+                if showsKnob {
+                    Circle()
+                        .fill(palette.knob(diameter: knobSize))
+                        .overlay(Circle().strokeBorder(palette.knobEdge, lineWidth: 1))
+                        .shadow(color: palette.knobShadow, radius: 1.5, y: 1)
+                        .frame(width: knobSize, height: knobSize)
+                        .offset(x: x - knobSize / 2)
+                }
+            }
+            .frame(width: width, height: geometry.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        guard isEnabled else { return }
+                        if !dragging {
+                            dragging = true
+                            onEditingChanged(true)
+                        }
+                        value = min(max(drag.location.x / width, 0), 1)
+                    }
+                    .onEnded { drag in
+                        guard dragging else { return }
+                        value = min(max(drag.location.x / width, 0), 1)
+                        dragging = false
+                        onEditingChanged(false)
+                    }
+            )
+        }
+        .frame(height: max(knobSize, height) + 6)
+        .onHover { hovering = $0 }
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(accessibilityText(value))
+        .accessibilityAdjustableAction { direction in
+            onEditingChanged(true)
+            switch direction {
+            case .increment: value = min(value + 0.05, 1)
+            case .decrement: value = max(value - 0.05, 0)
+            @unknown default: break
+            }
+            onEditingChanged(false)
+        }
+    }
+
+    private func fillStyle(_ palette: Palette) -> AnyShapeStyle {
+        if settings.usesCoverColors, let color = theme.coverColor(for: scheme) {
+            return AnyShapeStyle(color)
+        }
+        return AnyShapeStyle(palette.fill)
+    }
+}
+
+/// How far the song is. Dragging shows where it will jump; letting go jumps there.
+struct SongProgressBar: View {
+    var height: CGFloat = 3
+    var knob: CGFloat = 0
+    /// Called while dragging with the time under the pointer, nil when done.
+    var onScrub: (Double?) -> Void = { _ in }
+    @Environment(PlayerController.self) private var player
+    @State private var scrubbing = false
+    @State private var fraction: Double = 0
+
+    var body: some View {
+        MetalBar(value: Binding(get: { scrubbing ? fraction : playedFraction },
+                                set: { fraction = $0; if scrubbing { onScrub($0 * player.duration) } }),
+                 height: height,
+                 knob: knob,
+                 accessibilityName: "Song position",
+                 accessibilityText: { Format.time($0 * player.duration) }) { editing in
+            if editing {
+                fraction = playedFraction
+                scrubbing = true
+                onScrub(fraction * player.duration)
+            } else {
+                scrubbing = false
+                player.seek(to: fraction * player.duration)
+                onScrub(nil)
+            }
+        }
+        .disabled(player.currentTrack == nil || player.duration <= 0)
+    }
+
+    private var playedFraction: Double {
+        player.duration > 0 ? min(max(player.position / player.duration, 0), 1) : 0
+    }
+}
+
+/// The volume bar with the speaker on its left (and a louder one on its right when `wide`).
+struct VolumeBar: View {
+    var knob: CGFloat = 11
+    var wide = false
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        @Bindable var player = player
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(spacing: 8) {
+            Button {
+                player.toggleMute()
+            } label: {
+                Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
+                    .font(.system(size: 11))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(player.volume == 0 ? "Unmute" : "Mute")
+            MetalBar(value: $player.volume, height: 3, knob: knob, accessibilityName: "Volume")
+            if wide {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 12))
+            }
+        }
+        .foregroundStyle(palette.secondaryText)
+        .help("Volume. 100% plays the file untouched.")
+    }
+}
+
+/// "FLAC 24/96" in a thin outline.
+struct FormatChip: View {
+    let text: String
+    var small = false
+    /// Orange: the output can't play this song's sample rate, so macOS converts it.
+    var warning = false
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        Text(text)
+            .font(.system(size: small ? 10 : 11, weight: .bold))
+            .tracking(0.2)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, small ? 6 : 7)
+            .padding(.vertical, small ? 2 : 3)
+            .foregroundStyle(warning ? Color.orange : palette.text)
+            .overlay {
+                RoundedRectangle(cornerRadius: small ? 5 : 6, style: .continuous)
+                    .strokeBorder(warning ? Color.orange.opacity(0.7) : palette.chipBorder, lineWidth: 1)
+            }
+    }
+}
+
+/// The format chip for the playing song, with what the output does in its tooltip.
+struct PlayingFormatChip: View {
+    let track: Track
+    var small = false
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        FormatChip(text: track.formatSummary, small: small, warning: player.rateNote != nil)
+            .help(outputHelp)
+    }
+
+    private var outputHelp: String {
+        if let note = player.rateNote {
+            return note
+        }
+        if player.outputName.isEmpty {
+            return track.formatSummary
+        }
+        return "Playing on \(player.outputName) at \(Format.sampleRate(player.outputSampleRate))"
+    }
+}
+
+// MARK: Pages
+
+/// "‹ Artists" at the top left of a page opened from a list or a folder: back one step.
+struct BackButton: View {
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        Button {
+            dismiss()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11, weight: .bold))
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(palette.secondaryText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(palette.field))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Back to \(title)")
+        .accessibilityLabel("Back to \(title)")
+    }
+}
+
+/// The big title at the top of a page, with a count under it and buttons on the right.
+struct PageHeader<Trailing: View>: View {
+    let title: String
+    var subtitle = ""
+    @ViewBuilder var trailing: () -> Trailing
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(alignment: .bottom, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 28, weight: .bold))
+                    .tracking(-0.4)
+                    .lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            trailing()
+        }
+        .foregroundStyle(palette.text)
+    }
+}
+
+extension PageHeader where Trailing == EmptyView {
+    init(title: String, subtitle: String = "") {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// A small speaker after a playlist in the sidebar while the music plays from it: sound
+/// waves while it plays, a plain speaker while it's paused.
+struct PlayingMark: View {
+    let context: PlayContext
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        if player.context == context, player.currentTrack != nil {
+            Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tint)
+                .accessibilityLabel(player.isPlaying ? "Playing" : "Paused")
+                .help(player.isPlaying ? "Playing from this playlist" : "Paused in this playlist")
+        }
+    }
+}
+
+/// The same mark as a round badge on a cover (a playlist's tile on Home).
+struct PlayingBadge: View {
+    let context: PlayContext
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        if player.context == context, player.currentTrack != nil {
+            Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(.black.opacity(0.6)))
+                .padding(7)
+                .accessibilityLabel(player.isPlaying ? "Playing" : "Paused")
+                .help(player.isPlaying ? "Playing from this playlist" : "Paused in this playlist")
+        }
+    }
+}
+
+/// A small search field at the top of a page that narrows the page's own list (Artists,
+/// Albums). Esc or the x clears it.
+struct FilterField: View {
+    let prompt: String
+    @Binding var text: String
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.secondaryText)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .onExitCommand {
+                    text = ""
+                }
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help("Clear")
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(minWidth: 140, idealWidth: 220, maxWidth: 220)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.field))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(prompt)
+    }
+}
+
+/// Matching for the page search fields: every word typed has to appear, ignoring case and
+/// accents, so "arijit" finds "Arijit Singh" and "beyonce" finds "Beyoncé".
+nonisolated enum TextFilter {
+    static func terms(_ query: String) -> [String] {
+        fold(query).split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    static func matches(_ text: String, _ terms: [String]) -> Bool {
+        let folded = fold(text)
+        return terms.allSatisfy { folded.contains($0) }
+    }
+
+    /// "12 artists", or "3 of 12 artists" while a search narrows the list.
+    static func count(shown: Int, total: Int, filtering: Bool, one: String, many: String) -> String {
+        let noun = total == 1 ? one : many
+        return filtering ? "\(shown) of \(total) \(noun)" : "\(total) \(noun)"
+    }
+
+    private static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    }
+}
+
+/// Play and Shuffle at the top of a page: a small capsule with an outline.
+struct CapsuleButtonStyle: ButtonStyle {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        configuration.label
+            .font(.system(size: 13))
+            .foregroundStyle(palette.text)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(configuration.isPressed ? palette.selection : palette.card))
+            .overlay(Capsule().strokeBorder(palette.line, lineWidth: 1))
+            .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+/// Play and Shuffle for a list of songs.
+struct PlayShuffleButtons: View {
+    let tracks: [Track]
+    let context: PlayContext?
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                player.play(tracks, startAt: 0, shuffled: false, context: context)
+            } label: {
+                Label("Play", systemImage: "play.fill")
+            }
+            Button {
+                player.shufflePlay(tracks, context: context)
+            } label: {
+                Label("Shuffle", systemImage: "shuffle")
+            }
+        }
+        .buttonStyle(CapsuleButtonStyle())
+        .disabled(tracks.isEmpty)
+    }
+}
+
+// MARK: Choices
+
+/// One choice in a SegmentedChoice: a word, a symbol, or both.
+struct ChoiceOption<Value: Hashable> {
+    let value: Value
+    var title: String?
+    var symbol: String?
+    var help: String?
+}
+
+/// A row of choices where one is on. Plain (the Folders grid or list toggle) or metal (the
+/// choices in Settings, where the one that's on is brushed silver or graphite).
+struct SegmentedChoice<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [ChoiceOption<Value>]
+    var metal = false
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { index in
+                let option = options[index]
+                let isOn = option.value == selection
+                Button {
+                    selection = option.value
+                } label: {
+                    HStack(spacing: 5) {
+                        if let symbol = option.symbol {
+                            Image(systemName: symbol)
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        if let title = option.title {
+                            Text(title)
+                                .font(.system(size: 12, weight: isOn ? .semibold : .regular))
+                                .lineLimit(1)
+                        }
+                    }
+                    .foregroundStyle(foreground(isOn: isOn, palette: palette))
+                    .padding(.horizontal, option.title == nil ? 0 : 12)
+                    .frame(minWidth: option.title == nil ? 36 : nil)
+                    .frame(height: 26)
+                    .background {
+                        if isOn {
+                            segmentBackground(palette)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(option.help ?? option.title ?? "")
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.field))
+        .animation(.easeOut(duration: 0.15), value: selection)
+    }
+
+    private func foreground(isOn: Bool, palette: Palette) -> Color {
+        guard isOn else { return metal ? palette.text : palette.secondaryText }
+        return metal ? palette.onMetal : palette.text
+    }
+
+    @ViewBuilder
+    private func segmentBackground(_ palette: Palette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        if metal {
+            shape
+                .fill(palette.metal)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.6 : 0.25), radius: 1, y: 1)
+        } else if scheme == .dark {
+            shape.fill(Color.white.opacity(0.18))
+        } else {
+            shape
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+        }
+    }
+}

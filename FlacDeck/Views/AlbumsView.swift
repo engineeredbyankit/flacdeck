@@ -1,0 +1,266 @@
+import SwiftUI
+
+nonisolated enum AlbumSort: String, CaseIterable, Sendable {
+    case title
+    case artist
+    case year
+}
+
+/// Every album as a grid of covers. Clicking one opens its songs.
+struct AlbumsView: View {
+    @Environment(LibraryModel.self) private var library
+    @Environment(UIState.self) private var ui
+
+    var body: some View {
+        @Bindable var ui = ui
+        NavigationStack(path: $ui.albumPages) {
+            AlbumGrid(open: { ui.albumPages.append($0.id) })
+                .navigationDestination(for: String.self) { id in
+                    AlbumDetailView(albumID: id)
+                }
+        }
+        .onChange(of: ui.albumToOpen) {
+            openRequested()
+        }
+        .onAppear {
+            openRequested()
+        }
+    }
+
+    private func openRequested() {
+        guard let id = ui.albumToOpen else { return }
+        ui.albumToOpen = nil
+        ui.albumPages = [id]
+    }
+}
+
+struct AlbumGrid: View {
+    let open: (Album) -> Void
+    @Environment(LibraryModel.self) private var library
+    @AppStorage("albumSort") private var sort = AlbumSort.title
+    /// Kept while an album is open, so Back returns to the same search.
+    @State private var query = ""
+
+    var body: some View {
+        let all = library.albums
+        let terms = TextFilter.terms(query)
+        let albums = sorted(terms.isEmpty ? all : all.filter { TextFilter.matches($0.title + " " + $0.artist, terms) })
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(title: "Albums",
+                       subtitle: TextFilter.count(shown: albums.count, total: all.count, filtering: !terms.isEmpty,
+                                                  one: "album", many: "albums")) {
+                HStack(spacing: 12) {
+                    if !all.isEmpty {
+                        FilterField(prompt: "Search albums", text: $query)
+                    }
+                    SegmentedChoice(selection: $sort, options: [
+                        ChoiceOption(value: AlbumSort.title, title: "Title", help: "Sort by album title"),
+                        ChoiceOption(value: AlbumSort.artist, title: "Artist", help: "Sort by artist"),
+                        ChoiceOption(value: AlbumSort.year, title: "Year", help: "Newest first"),
+                    ])
+                }
+            }
+            .padding(.horizontal, 40)
+            if all.isEmpty {
+                ContentUnavailableView("No albums yet", systemImage: "square.stack",
+                                       description: Text("Songs show up here by album once their tags name one."))
+                    .frame(maxHeight: .infinity)
+            } else if albums.isEmpty {
+                ContentUnavailableView.search(text: query)
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 20, alignment: .top)],
+                              alignment: .leading, spacing: 24) {
+                        ForEach(albums) { album in
+                            AlbumTile(album: album, open: open)
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                    .padding(.top, 4)
+                    .padding(.bottom, 24)
+                }
+                .clearScrollBackground()
+            }
+        }
+        .playerBarInset()
+        .navigationTitle("Albums")
+    }
+
+    private func sorted(_ albums: [Album]) -> [Album] {
+        switch sort {
+        case .title:
+            return albums
+        case .artist:
+            return albums.sorted {
+                let order = $0.artist.localizedStandardCompare($1.artist)
+                return order == .orderedSame
+                    ? $0.title.localizedStandardCompare($1.title) == .orderedAscending
+                    : order == .orderedAscending
+            }
+        case .year:
+            return albums.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
+        }
+    }
+}
+
+/// An album's cover with its title and artist. Right-click to play it.
+struct AlbumTile: View {
+    let album: Album
+    let open: (Album) -> Void
+    @Environment(LibraryModel.self) private var library
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        Button {
+            open(album)
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                GeometryReader { geometry in
+                    ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) },
+                                size: geometry.size.width, cornerRadius: 10)
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .tileShadow(scheme)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(album.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                    Text(album.artist)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(album.year.map { "\(album.title), \($0)" } ?? album.title)
+        .contextMenu {
+            let tracks = library.tracks(ids: album.trackIDs)
+            Button("Play") {
+                player.play(tracks, startAt: 0, shuffled: false, context: .album(album.id))
+            }
+            Button("Shuffle") {
+                player.shufflePlay(tracks, context: .album(album.id))
+            }
+            Divider()
+            SongMenu(tracks: tracks)
+        }
+    }
+}
+
+/// One album: big cover and details, then its songs in disc and track order.
+struct AlbumDetailView: View {
+    let albumID: String
+    /// Where its Back button goes: Albums, or the artist it was opened from.
+    var backTitle = "Albums"
+    @Environment(LibraryModel.self) private var library
+    @Environment(PlayerController.self) private var player
+    @Environment(UIState.self) private var ui
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection = Set<Int64>()
+
+    var body: some View {
+        if let album = library.album(id: albumID) {
+            let tracks = library.tracks(ids: album.trackIDs)
+            let palette = Palette(scheme, glass: settings.isGlass)
+            VStack(alignment: .leading, spacing: 18) {
+                BackButton(title: backTitle)
+                    .padding(.horizontal, 40)
+                HStack(alignment: .bottom, spacing: 24) {
+                    ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: 168, cornerRadius: 12)
+                        .tileShadow(scheme)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(album.title)
+                            .font(.system(size: 28, weight: .bold))
+                            .tracking(-0.4)
+                            .foregroundStyle(palette.text)
+                            .lineLimit(2)
+                        let artistID = Catalog.names(in: album.artist).first.map(Catalog.artistID)
+                        Button {
+                            if let artistID {
+                                ui.open(artist: artistID)
+                            }
+                        } label: {
+                            Text(album.artist)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.tint)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(artistID.flatMap { library.artist(id: $0) } == nil)
+                        .help("Go to the artist")
+                        Text(details(album, count: tracks.count))
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.secondaryText)
+                        HStack(spacing: 10) {
+                            if let format = album.format {
+                                FormatChip(text: format)
+                            }
+                            PlayShuffleButtons(tracks: tracks, context: .album(album.id))
+                        }
+                        .padding(.top, 8)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 40)
+                SongList(tracks: tracks, context: .album(album.id), numbered: true, selection: $selection)
+            }
+            .playerBarInset()
+            .navigationTitle(album.title)
+            .navigationBarBackButtonHidden(true)
+        } else {
+            ContentUnavailableView("Album not found", systemImage: "square.stack",
+                                   description: Text("Its songs may have moved or changed their tags."))
+        }
+    }
+
+    private func details(_ album: Album, count: Int) -> String {
+        var parts: [String] = []
+        if let year = album.year {
+            parts.append(String(year))
+        }
+        parts.append(count == 1 ? "1 song" : "\(count) songs")
+        parts.append(HomeView.duration(album.duration))
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Songs in a list: double-click plays the list from that song; right-click for more.
+struct SongList: View {
+    let tracks: [Track]
+    let context: PlayContext
+    var numbered = false
+    var showsAlbum = false
+    @Binding var selection: Set<Int64>
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        List(selection: $selection) {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                SongRow(track: track, number: numbered ? (track.trackNumber ?? index + 1) : nil, showsAlbum: showsAlbum)
+                    .tag(track.id)
+            }
+        }
+        .clearScrollBackground()
+        .padding(.horizontal, 12)
+        .contextMenu(forSelectionType: Int64.self) { ids in
+            Button(ids.count > 1 ? "Play \(ids.count) Songs" : "Play") {
+                play(ids)
+            }
+            SongMenu(tracks: tracks.filter { ids.contains($0.id) })
+        } primaryAction: { ids in
+            play(ids)
+        }
+    }
+
+    private func play(_ ids: Set<Int64>) {
+        player.play(tracks, chosen: { ids.contains($0.id) }, context: context)
+    }
+}

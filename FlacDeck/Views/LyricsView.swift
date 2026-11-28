@@ -1,0 +1,225 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Lyrics for the playing song. Synced lyrics follow the song; clicking a line jumps to it.
+struct LyricsPanel: View {
+    let track: Track
+    @Environment(LyricsStore.self) private var store
+    @State private var pasting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .sheet(isPresented: $pasting) {
+            PasteLyricsSheet(track: track)
+                .sheetBackground()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "quote.bubble")
+            Text(store.lyrics?.synced == true ? "Synced lyrics" : "Lyrics")
+            if let source = store.lyrics?.source {
+                Text("from \(source)")
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer()
+            Menu {
+                Button("Search Again") {
+                    store.searchAgain(for: track)
+                }
+                Button("Paste or Type Lyrics…") {
+                    pasting = true
+                }
+                if store.lyrics?.source == "Added by you" || store.lyrics?.source == "lrclib.net" {
+                    Button("Forget These Lyrics") {
+                        store.forget(track)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Lyrics options")
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.trackPath != track.path {
+            ProgressView()
+                .controlSize(.small)
+        } else {
+            switch store.state {
+            case .idle, .loading:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for lyrics…")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 8)
+            case .found(let lyrics):
+                if lyrics.instrumental || lyrics.lines.isEmpty {
+                    Text("Instrumental")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                } else {
+                    LyricsLines(lyrics: lyrics)
+                }
+            case .missing:
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("No lyrics found for this song")
+                        .font(.title3.weight(.semibold))
+                    Text("FlacDeck looked for an .lrc file next to the song, the song's own tags and lrclib.net. You can paste them in, and they'll stay with this song.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Paste Lyrics…") {
+                            pasting = true
+                        }
+                        Button("Search Again") {
+                            store.searchAgain(for: track)
+                        }
+                    }
+                }
+                .frame(maxWidth: 420, alignment: .leading)
+                .padding(.top, 8)
+            }
+        }
+    }
+}
+
+struct LyricsLines: View {
+    let lyrics: Lyrics
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        // A quarter second early, so a line lights up as it's sung, not after.
+        let current = lyrics.index(at: player.position + 0.25)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: lyrics.synced ? 14 : 8) {
+                    ForEach(lyrics.lines) { line in
+                        Text(line.text.isEmpty ? "♪" : line.text)
+                            .font(lyrics.synced ? .system(size: 22, weight: .bold) : .system(size: 17, weight: .semibold))
+                            .tracking(-0.25)
+                            .foregroundStyle(style(for: line, current: current))
+                            // The sung line grows a little, without moving the others.
+                            .scaleEffect(lyrics.synced && line.id == current ? 1.1 : 1, anchor: .leading)
+                            .animation(.smooth(duration: 0.3), value: current)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if let time = line.time {
+                                    player.seek(to: time)
+                                }
+                            }
+                            .id(line.id)
+                    }
+                }
+                .padding(.vertical, 24)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: current) { _, newValue in
+                guard let newValue else { return }
+                withAnimation(.smooth(duration: 0.45)) {
+                    proxy.scrollTo(newValue, anchor: UnitPoint(x: 0, y: 0.35))
+                }
+            }
+            .onAppear {
+                if let current {
+                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35))
+                }
+            }
+        }
+    }
+
+    private func style(for line: LyricLine, current: Int?) -> AnyShapeStyle {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        guard lyrics.synced, let current else {
+            return AnyShapeStyle(palette.text)
+        }
+        if line.id == current {
+            return settings.usesCoverColors ? AnyShapeStyle(.tint) : AnyShapeStyle(palette.lyricCurrent)
+        }
+        if line.id < current {
+            return AnyShapeStyle(palette.lyricPast)
+        }
+        return AnyShapeStyle(palette.lyricNext)
+    }
+}
+
+/// Type or paste lyrics for one song. LRC with times ([01:23.45]) follows the song.
+struct PasteLyricsSheet: View {
+    let track: Track
+    @Environment(LyricsStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Lyrics for “\(track.title)”")
+                .font(.headline)
+            Text("Paste plain lyrics, or LRC lyrics with times like [01:23.45] so they follow the song.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $text)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(minHeight: 280)
+            if let problem {
+                Text(problem)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+            HStack {
+                Button("Open .lrc File…") {
+                    openFile()
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    if store.save(text: text, for: track) {
+                        dismiss()
+                    } else {
+                        problem = "There's no text to save."
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+    }
+
+    private func openFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "lrc") ?? .plainText, .plainText]
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = track.url.deletingLastPathComponent()
+        if panel.runModal() == .OK, let url = panel.url, let loaded = try? String(contentsOf: url, encoding: .utf8) {
+            text = loaded
+        }
+    }
+}

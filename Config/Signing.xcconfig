@@ -1,0 +1,22 @@
+// Signing for FlacDeck and its widget, and the optional usage count.
+//
+// To build FlacDeck on your Mac, make a file called Local.xcconfig in this folder with
+// your Apple developer team in it:
+//
+//     DEVELOPMENT_TEAM = YOUR_TEAM_ID
+//
+// A free Apple ID works (Xcode → Settings → Accounts). Local.xcconfig is in .gitignore,
+// so your team ID stays on your Mac. You can also pick a team in Xcode under
+// Signing & Capabilities instead.
+//
+// FlacDeck counts how many people use it with TelemetryDeck (see UsageCount.swift). Only
+// builds with a TelemetryDeck app ID send anything. To count your own build, add your
+// app ID to Local.xcconfig:
+//
+//     TELEMETRYDECK_APP_ID = YOUR-APP-ID
+//
+// Without it, as here, the build sends nothing and Settings doesn't show the switch.
+
+TELEMETRYDECK_APP_ID =
+
+#include? "Local.xcconfig"

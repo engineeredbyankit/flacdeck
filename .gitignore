@@ -1,0 +1,17 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.build/
+
+# Local-only folders used while developing
+.debug/
+.sync/
+.testmusic/
+
+# Installer builds (tools/make-dmg.sh)
+dist/
+
+# Your own signing team (see Config/Signing.xcconfig)
+Config/Local.xcconfig
