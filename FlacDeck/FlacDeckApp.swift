@@ -31,7 +31,8 @@ struct FlacDeckApp: App {
         // Open the window at every launch, even when the last session ended with it closed.
         .defaultLaunchBehavior(.presented)
         .commands {
-            PlaybackCommands(player: app.player, ui: app.ui, settings: app.settings, sleepTimer: app.sleepTimer)
+            PlaybackCommands(player: app.player, ui: app.ui, settings: app.settings, sleepTimer: app.sleepTimer,
+                             updates: app.updates)
         }
 
         // A small window that stays on top of other windows.
@@ -67,7 +68,8 @@ struct FlacDeckAppMacOS14: App {
         }
         .defaultSize(width: 1180, height: 760)
         .commands {
-            PlaybackCommands(player: app.player, ui: app.ui, settings: app.settings, sleepTimer: app.sleepTimer)
+            PlaybackCommands(player: app.player, ui: app.ui, settings: app.settings, sleepTimer: app.sleepTimer,
+                             updates: app.updates)
         }
 
         Window("Mini Player", id: "mini") {
@@ -155,5 +157,6 @@ extension View {
             .environment(app.playlists)
             .environment(app.lyrics)
             .environment(app.sleepTimer)
+            .environment(app.updates)
     }
 }

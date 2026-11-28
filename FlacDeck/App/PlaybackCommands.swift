@@ -8,6 +8,7 @@ struct PlaybackCommands: Commands {
     let ui: UIState
     let settings: AppSettings
     let sleepTimer: SleepTimer
+    let updates: Updates
     @Environment(\.openWindow) private var openWindow
 
     /// The standard About panel with just "Version 1.0". Left to itself it adds the build
@@ -24,6 +25,10 @@ struct PlaybackCommands: Commands {
             Button("About FlacDeck") {
                 Self.showAbout()
             }
+            Button("Check for Updates…") {
+                updates.checkNow()
+            }
+            .disabled(!updates.canCheck)
         }
 
         CommandGroup(replacing: .newItem) {

@@ -22,13 +22,15 @@ It plays FLAC, ALAC, MP3, AAC, WAV and AIFF, but FLAC is what it's built for.
 
 ## Install
 
-1. Download `FlacDeck-1.0.dmg` from [Releases](https://github.com/engineeredbyankit/flacdeck/releases).
+1. Download the newest `FlacDeck-<version>.dmg` from [Releases](https://github.com/engineeredbyankit/flacdeck/releases).
 2. Open it and drag FlacDeck onto Applications.
 3. The first time, macOS won't open it because it isn't notarized by Apple. Go to System Settings → Privacy & Security, scroll down and click Open Anyway. After that it opens normally.
 4. FlacDeck uses the `Flac Music` folder in your Documents if there is one. Otherwise it asks you to pick your music folder.
 5. For the widget, right-click the desktop, choose Edit Widgets and search for FlacDeck.
 
-FlacDeck needs macOS 14 or later, and Liquid Glass needs macOS 26. I use it and test it on the latest macOS, so if something looks off on 14 or 15, please open an issue.
+From 1.1, FlacDeck updates itself. On the second launch it asks if it should check for updates by itself, and FlacDeck → Check for Updates… checks right away. When there's a new version it asks before installing it, and an update installed this way doesn't need the Open Anyway step. 1.0 can't update itself, so if you have it, download the newest DMG once by hand (step 3 may come up once more).
+
+FlacDeck needs a Mac with Apple silicon and macOS 14 or later, and Liquid Glass needs macOS 26. I use it and test it on the latest macOS, so if something looks off on 14 or 15, please open an issue.
 
 ## Keyboard
 
@@ -52,9 +54,10 @@ The sleep timer is in the toolbar (the moon) and in the Playback menu.
 
 ## Privacy
 
-There's no account. FlacDeck goes online for two things only:
+There's no account. FlacDeck goes online for three things only:
 
 - Lyrics: it looks them up on lrclib.net for the song you're playing while "Look for lyrics online" is on in Settings → Lyrics, and when you press Search Again or Download Lyrics for All Songs.
+- Updates: it downloads `appcast.xml` from FlacDeck's newest release here on GitHub to see if there's a new version, once a day while "Check for updates automatically" is on in Settings → General (it asks on the second launch), and when you click Check for Updates. It's a plain download with FlacDeck's version in it. A new version is downloaded only after you say yes, and it installs only if it's signed by me. Updates go through [Sparkle](https://sparkle-project.org).
 - Usage count: once a day it tells [TelemetryDeck](https://telemetrydeck.com) that it was used, so I can see how many people use FlacDeck. It sends a random ID made on your Mac (hashed before it leaves) and the app version. No song names, no files, nothing about your music. You can turn it off in Settings → General. The code is in `FlacDeck/App/UsageCount.swift` if you want to see exactly what goes out. Only the DMG from Releases sends it; a build you make yourself sends nothing.
 
 Your library index, playlists, listening history and saved lyrics stay on your Mac, in `~/Library/Application Support/FlacDeck`.
@@ -65,13 +68,13 @@ You need Xcode 26 or later.
 
 1. Clone the repo and open `FlacDeck.xcodeproj`.
 2. Make a file `Config/Local.xcconfig` with your Apple developer team in it: `DEVELOPMENT_TEAM = YOUR_TEAM_ID`. A free Apple ID works. You can also pick a team under Signing & Capabilities instead.
-3. Press Run. The first time, Xcode fetches the two packages FlacDeck uses, [GRDB](https://github.com/groue/GRDB.swift) and [Swift Atomics](https://github.com/apple/swift-atomics).
+3. Press Run. The first time, Xcode fetches the three packages FlacDeck uses, [GRDB](https://github.com/groue/GRDB.swift), [Swift Atomics](https://github.com/apple/swift-atomics) and [Sparkle](https://github.com/sparkle-project/Sparkle).
 
-`sh tools/make-dmg.sh` makes a Release build and packs it into `dist/FlacDeck-<version>.dmg`. How the code is laid out, and the debug commands, are in [docs/development.md](docs/development.md).
+`sh tools/make-dmg.sh` makes a Release build and packs it into `dist/FlacDeck-<version>.dmg`. With FlacDeck's update key in the Keychain (so on my Mac) it also makes `dist/appcast.xml` for the update check. How the code is laid out, and the debug commands, are in [docs/development.md](docs/development.md).
 
 ## Support
 
-FlacDeck is free. If it's useful to you and you'd like to help, you can [sponsor me on GitHub](https://github.com/sponsors/engineeredbyankit). Bug reports and ideas are welcome in Issues too.
+FlacDeck is free. If it's useful to you and you'd like to help, you can [sponsor me on GitHub](https://github.com/sponsors/engineeredbyankit) or [send something through PayPal](https://paypal.me/AnkitChoudhary277). Bug reports and ideas are welcome in Issues too.
 
 ## License
 

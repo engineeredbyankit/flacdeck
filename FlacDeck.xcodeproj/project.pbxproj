@@ -10,6 +10,7 @@
 		5A11E0000000000000000012 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000011 /* GRDB */; };
 		5A11E0000000000000000023 /* FlacDeckWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A11E0000000000000000021 /* FlacDeckWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A11E0000000000000000033 /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000032 /* Atomics */; };
+		5A11E0000000000000000041 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000040 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,6 +68,7 @@
 			files = (
 				5A11E0000000000000000012 /* GRDB in Frameworks */,
 				5A11E0000000000000000033 /* Atomics in Frameworks */,
+				5A11E0000000000000000041 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -125,6 +127,7 @@
 			packageProductDependencies = (
 				5A11E0000000000000000011 /* GRDB */,
 				5A11E0000000000000000032 /* Atomics */,
+				5A11E0000000000000000040 /* Sparkle */,
 			);
 			productName = FlacDeck;
 			productReference = 5A11E0000000000000000004 /* FlacDeck.app */;
@@ -183,6 +186,7 @@
 			packageReferences = (
 				5A11E0000000000000000010 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				5A11E0000000000000000031 /* XCRemoteSwiftPackageReference "swift-atomics" */,
+				5A11E000000000000000003F /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5A11E0000000000000000003 /* Products */;
@@ -364,7 +368,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1.1;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = YES;
@@ -378,7 +382,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck;
 				PRODUCT_NAME = FlacDeck;
 				REGISTER_APP_GROUPS = YES;
@@ -399,7 +403,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1.1;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = YES;
@@ -413,7 +417,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck;
 				PRODUCT_NAME = FlacDeck;
 				REGISTER_APP_GROUPS = YES;
@@ -432,7 +436,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FlacDeckWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1.1;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "FlacDeckWidget-Info.plist";
@@ -443,7 +447,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -458,7 +462,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FlacDeckWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1.1;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "FlacDeckWidget-Info.plist";
@@ -469,7 +473,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -527,6 +531,14 @@
 				minimumVersion = 1.2.0;
 			};
 		};
+		5A11E000000000000000003F /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -539,6 +551,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5A11E0000000000000000031 /* XCRemoteSwiftPackageReference "swift-atomics" */;
 			productName = Atomics;
+		};
+		5A11E0000000000000000040 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A11E000000000000000003F /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

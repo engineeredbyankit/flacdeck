@@ -117,10 +117,12 @@ private struct SettingRow<Control: View>: View {
 
 private struct GeneralSettings: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(Updates.self) private var updates
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         @Bindable var settings = settings
+        @Bindable var updates = updates
         let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 20) {
             SettingRow(title: "Appearance", help: "Dark is pure black. Light is silver, like the icon.") {
@@ -161,6 +163,16 @@ private struct GeneralSettings: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(palette.chipBorder, lineWidth: 1))
+            }
+            SettingRow(title: "Updates", help: "Once a day FlacDeck looks at its GitHub page for a new version, and asks before it installs one.") {
+                HStack(spacing: 12) {
+                    Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
+                        .toggleStyle(.checkbox)
+                    Button("Check Now") {
+                        updates.checkNow()
+                    }
+                    .disabled(!updates.canCheck)
+                }
             }
             if UsageCount.isAvailable {
                 SettingRow(title: "Usage count", help: "Once a day FlacDeck tells TelemetryDeck it was used, so I can see how many people use it. It sends a random ID made on this Mac and the app version, nothing about your music.") {

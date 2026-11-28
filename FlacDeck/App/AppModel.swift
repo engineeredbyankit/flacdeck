@@ -122,6 +122,7 @@ final class AppModel {
     let playlists = PlaylistModel()
     let lyrics = LyricsStore()
     let sleepTimer: SleepTimer
+    let updates = Updates()
     @ObservationIgnored private var widget: WidgetBridge?
     @ObservationIgnored private var nowPlaying: NowPlayingBridge?
     @ObservationIgnored private var keyMonitor: Any?
