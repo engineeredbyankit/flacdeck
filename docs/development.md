@@ -2,8 +2,8 @@
 
 ## How it's put together
 
-- `FlacDeck/Audio/`: the player engine on AVAudioEngine. A decoder thread decodes a few seconds ahead into a lock-free ring buffer, and the audio thread only copies samples (plus an 8 ms fade on pause, resume and seek, and FlacDeck's own volume on outputs whose volume macOS can't set). Output devices and sample rates go through the Core Audio HAL. `OutputVolume.swift` follows and sets the Mac's own volume for its output, which is what the volume bar shows.
-- `FlacDeck/Library/`: a FLAC header reader (stream info, tags, pictures), AVFoundation for the other formats, the GRDB (SQLite) index, rescans and folder watching, lyrics, albums and artists (`Catalog.swift`).
+- `FlacDeck/Audio/`: the player engine on AVAudioEngine. A decoder thread decodes a few seconds ahead into a lock-free ring buffer, and the audio thread only copies samples (plus an 8 ms fade on pause, resume and seek, and FlacDeck's own volume on outputs whose volume macOS can't set). Output devices, sample rates, bit depth (the output stream's physical format) and exclusive mode (hog mode) go through the Core Audio HAL. What FlacDeck changed on an output stays in its settings until it's put back, so after a crash or a force quit the next quit still puts it back. Settings → Sound can add silence after a rate change (off by default) for DACs that need a moment to lock to the new rate. `OutputVolume.swift` follows and sets the Mac's own volume for its output, which is what the volume bar shows.
+- `FlacDeck/Library/`: a FLAC header reader (stream info, tags, pictures), AVFoundation for the other formats, the GRDB (SQLite) index, rescans and folder watching, lyrics, albums and artists (`Catalog.swift`). There can be several music folders (`MusicFolder.swift`). One that isn't there, like a drive that's unplugged, keeps its songs in the index, hidden, and a scan only removes songs when it could read the whole folder and the folder is still there at the end. `LibraryModel.swift` picks drives back up when macOS mounts them, and `DriveEjectWatcher.swift` closes a song on a drive that's being ejected so the eject goes through.
 - `FlacDeck/Player/`: the queue (shuffle, repeat, Up Next), the sleep timer, Now Playing and media keys, and the state saved between launches.
 - `FlacDeck/Views/`: the SwiftUI screens, plus the AppKit table for All Songs (`SongTableView.swift`). `Theme.swift` has the metal play button, the bars and the other shared pieces.
 - `FlacDeckWidget/`: the desktop widget. The app writes the playing song and the look to `~/Library/Application Support/FlacDeck/Widget`, which the widget is allowed to read. A click outside the widget's buttons opens `flacdeck://open`, which brings FlacDeck's window up.
@@ -16,8 +16,9 @@
 ## Making a release
 
 1. Raise the version in the project: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`, both the same number, like `1.2`. Sparkle compares `CURRENT_PROJECT_VERSION`, so it has to go up every release.
-2. `sh tools/make-dmg.sh`. It makes `dist/FlacDeck-<version>.dmg` and `dist/appcast.xml`.
-3. On GitHub, make a release with the tag `<version>` (just the number, like `1.2`), attach both files as they are and keep "Set as the latest release" on.
+2. Add the version to `CHANGELOG.md`, and change "What's new" in the README to it.
+3. `sh tools/make-dmg.sh`. It makes `dist/FlacDeck-<version>.dmg` and `dist/appcast.xml`.
+4. On GitHub, make a release with the tag `<version>` (just the number, like `1.2`), attach both files as they are and keep "Set as the latest release" on.
 
 FlacDeck reads `appcast.xml` from `releases/latest/download/`, so the release marked latest is what everyone gets offered. The appcast links the DMG under the tag, which is why the tag has to be the version exactly.
 
@@ -45,4 +46,11 @@ window close|status|tables|settings|sidebar|about | openurl <url>
 
 `scrolltest` scrolls through All Songs at a steady speed and logs the frame rate (open All Songs first). `bench` times opening, seeking and decoding a file. `verify` decodes FLAC files and checks the samples against the MD5 in each file's header, which shows the decoder output is bit-exact. `shot` saves each open window as a PNG in `.debug/shots` (effects behind the window, like Liquid Glass, don't show in it, and neither do the sidebar's rows: `window sidebar` draws those on their own). `sleep 0.25` starts a 15 second sleep timer, to try the fade.
 
-`.debug/library-root.txt` (one path) points a debug build at a test music folder instead of your real one.
+`.debug/library-root.txt` (one path) points a debug build at a test music folder instead of your real one. `.debug/data-root.txt` (one path) makes a debug build keep its library index, playlists and history in that folder, and its settings in their own place (`com.engineeredbyankit.flacdeck.test`), so tests don't touch your real library, playlists or settings.
+
+More commands for the music folders and the output:
+
+```
+folders | addfolder <path> | removefolder <path> | checkfolders | playlist pathadd <id> <path>
+exclusive on|off | silence <seconds> | appname <bundle ID or -> [pid] | fixedvolume on|off | mem | searchbench <text> | recentbench | quit
+```

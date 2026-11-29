@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import Atomics
 import AudioToolbox
 import CoreAudio
@@ -11,6 +12,8 @@ nonisolated struct PlaybackItem: Sendable, Equatable {
     let entryID: UUID
     let url: URL
     let name: String
+    /// The song's own bit depth (0 for MP3 and AAC), for the note when the output has fewer bits.
+    var bitDepth = 0
 }
 
 nonisolated protocol PlaybackItemProvider: AnyObject {
@@ -37,8 +40,24 @@ nonisolated struct EngineStatus: Sendable, Equatable {
     var streamSampleRate: Double = 0
     var deviceSampleRate: Double = 0
     var deviceName = ""
-    /// Set when the output isn't running at the song's own rate, with the reason.
+    /// Bits the output keeps: 16, 24 or 32 (0 when unknown).
+    var outputBits = 0
+    /// FlacDeck has the output to itself (exclusive mode).
+    var isExclusive = false
+    /// Another app plays through the same output right now ("Safari"), nil when none does.
+    var sharedWith: String?
+    /// Set when the output can't play the song untouched (rate, bit depth or exclusive mode), with the reason.
     var rateNote: String?
+}
+
+/// Why the output can't do what a song needs.
+nonisolated enum OutputLimit: Equatable, Sendable {
+    /// Other apps are playing through it, so FlacDeck leaves its settings alone.
+    case otherApps(String)
+    /// The device can't do it.
+    case device
+    /// The device was asked and didn't switch.
+    case refused
 }
 
 // MARK: - Internal bookkeeping
@@ -89,6 +108,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     weak var provider: PlaybackItemProvider?
 
     private static let lastDeviceKey = "lastOutputDeviceUID"
+    /// What each output had before FlacDeck changed it, by device UID, kept on disk until it's
+    /// put back. If FlacDeck crashes or is force quit, the next quit still puts it back.
+    private static let settingsToPutBackKey = "outputSettingsToPutBack"
     private static let headphonesDataSource: UInt32 = 0x6864_706E // 'hdpn'
 
     // Control-queue state.
@@ -98,7 +120,22 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private var renderContext: RenderContext?
     private var deviceID: AudioDeviceID = 0
     private var deviceName = ""
-    private var deviceRateNote: String?
+    /// Why the output isn't at the current song's rate, and the rate it runs at instead.
+    private var rateLimit: (limit: OutputLimit, songRate: Double, outputRate: Double)?
+    /// Bits the output keeps now, and why it doesn't keep more.
+    private var outputBits = 0
+    private var bitsLimit: OutputLimit?
+    /// Settings → Sound → Exclusive mode.
+    private var exclusiveMode = false
+    /// Settings → Sound → Silence after a rate change, in seconds (0 is off).
+    private var rateChangeSilence: Double = 0
+    /// The device FlacDeck has to itself (hog mode), 0 when none.
+    private var hoggedDevice: AudioDeviceID = 0
+    /// Why exclusive mode isn't on for this output right now.
+    private var exclusiveNote: String?
+    /// Other apps playing through the output, checked about once a second while playing.
+    private var sharedWith: String?
+    private var sharedCheckedAt = DispatchTime(uptimeNanoseconds: 0)
     private var wantsToPlay = false {
         didSet {
             if wantsToPlay != oldValue { updateTickRate() }
@@ -110,7 +147,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private var lastStartedEntry: UUID?
     private var pausedAt: (item: PlaybackItem, frame: Int64)?
     private var drainedSince: DispatchTime?
-    private var originalRates: [AudioDeviceID: Double] = [:]
+    /// Each output's sample rate and format before FlacDeck first changed them, put back at quit.
+    private var originalSettings: [AudioDeviceID: (rate: Double, stream: AudioStreamID?, format: AudioStreamBasicDescription?)] = [:]
     private var tickTimer: DispatchSourceTimer?
     private var underrunsLogged = 0
     private var dataSourceDevice: AudioDeviceID = 0
@@ -119,6 +157,10 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     /// Set when FlacDeck changes the device's sample rate. The next start waits for Core Audio
     /// to reconfigure the engine before it lets sound through (see startPlayback).
     private var rateSettle: (until: DispatchTime, baseline: Int)?
+    /// Set when FlacDeck took the output for itself (exclusive mode): macOS then moves the Mac's
+    /// output elsewhere and Core Audio reconfigures FlacDeck's output once or twice after it
+    /// starts. The next start plays silence until that's over (see startPlayback).
+    private var exclusiveSettle = false
     /// AVAudioEngineConfigurationChange notifications so far. Counted on Core Audio's thread.
     private let configurationChanges = ManagedAtomic<Int>(0)
 
@@ -146,6 +188,13 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         thread.start()
         control.async {
             self.installListeners()
+            // After a crash or a force quit, outputs FlacDeck changed are still changed: they
+            // go back when FlacDeck quits this time.
+            for uid in (AppDefaults.store.dictionary(forKey: Self.settingsToPutBackKey) ?? [:]).keys {
+                if let device = CoreAudioHAL.device(forUID: uid) {
+                    self.adoptSettingsToPutBack(of: device)
+                }
+            }
             self.startTicking()
         }
     }
@@ -190,11 +239,57 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         }
     }
 
-    /// Stops playback and puts every output back at the sample rate it had before FlacDeck changed it.
+    /// Stops playback, gives the output back (exclusive mode) and puts every output back at the
+    /// sample rate and bit depth it had before FlacDeck changed them.
     func shutdown() {
         control.sync {
             self.stopInternal()
-            self.restoreDeviceRates()
+            self.restoreDeviceSettings()
+        }
+    }
+
+    /// Settings → Sound → Silence after a rate change. Used from the next rate change on.
+    func setRateChangeSilence(_ seconds: Double) {
+        control.async {
+            self.rateChangeSilence = min(max(seconds, 0), 2)
+        }
+    }
+
+    /// Settings → Sound → Exclusive mode. Takes effect right away when a song is playing.
+    func setExclusiveMode(_ enabled: Bool) {
+        control.async {
+            guard self.exclusiveMode != enabled else { return }
+            self.exclusiveMode = enabled
+            if enabled {
+                if self.wantsToPlay && self.deviceID != 0 {
+                    self.updateExclusive(others: Self.otherAppsUsingOutput(self.deviceID))
+                }
+            } else {
+                self.releaseExclusive()
+                self.exclusiveNote = nil
+            }
+            self.publishStatus()
+        }
+    }
+
+    /// A drive is about to be ejected: stops and closes the song open from inside `prefix`, so
+    /// the eject goes through. True when one was open there. Waits until it's closed.
+    func releaseFiles(under prefix: String) -> Bool {
+        control.sync {
+            var decoders: [WeakDecoder] = []
+            do {
+                let open = self.lock.withLock { [self.current, self.pending?.track].compactMap { $0 } }
+                guard open.contains(where: { $0.item.url.path(percentEncoded: false).hasPrefix(prefix) }) else { return false }
+                decoders = open.map { WeakDecoder(decoder: $0.decoder) }
+            }
+            self.stopInternal()
+            // The decoder thread can still be in the middle of a read for a moment.
+            let deadline = DispatchTime.now() + .milliseconds(500)
+            while decoders.contains(where: { $0.decoder != nil }) && DispatchTime.now() < deadline {
+                usleep(2_000)
+            }
+            DebugLog.log("Closed the song on \(prefix) so the drive can be ejected")
+            return true
         }
     }
 
@@ -203,7 +298,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             var lines: [String] = []
             let status = self.status
             lines.append("engine running: \(self.engine.isRunning), wants to play: \(self.wantsToPlay)")
-            lines.append("output: \(self.deviceName) at \(Format.sampleRate(status.deviceSampleRate)), stream \(Format.sampleRate(status.streamSampleRate))")
+            lines.append("output: \(self.deviceName) at \(Format.sampleRate(status.deviceSampleRate)), stream \(Format.sampleRate(status.streamSampleRate)), \(status.outputBits)-bit, exclusive \(status.isExclusive), output unit on \(CoreAudioHAL.name(of: self.engine.outputNode.auAudioUnit.deviceID))")
             if let note = status.rateNote { lines.append("rate note: \(note)") }
             lines.append("latency: \(self.latencyFrames) frames")
             lines.append("position: \(String(format: "%.2f", status.position)) / \(String(format: "%.2f", status.duration))")
@@ -275,6 +370,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         pausedAt = audiblePosition()
         wantsToPlay = false
         fadeOutAndPause()
+        // Paused: other apps can use the output again.
+        releaseExclusive()
         publishStatus()
     }
 
@@ -340,6 +437,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         wantsToPlay = false
         fadeOutAndPause()
         engine.stop()
+        releaseExclusive()
         clearPipeline()
         lastStartedEntry = nil
         pausedAt = nil
@@ -350,6 +448,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private func finish() {
         wantsToPlay = false
         engine.pause()
+        releaseExclusive()
         renderContext?.send(.hold)
         drainedSince = nil
         publishStatus()
@@ -394,17 +493,22 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     /// graph runs at `rate`. Returns false when there's no output at all.
     @discardableResult
     private func prepareOutput(forRate rate: Double) -> Bool {
-        let lastUID = UserDefaults.standard.string(forKey: Self.lastDeviceKey)
-        guard let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID) else {
-            DebugLog.log("No output device found")
-            return false
+        // While FlacDeck has its output to itself, the Mac's output points to another device:
+        // FlacDeck stays where it is.
+        if !holdsExclusive(deviceID) {
+            let lastUID = AppDefaults.store.string(forKey: Self.lastDeviceKey)
+            guard let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID) else {
+                DebugLog.log("No output device found")
+                return false
+            }
+            if resolved.id != deviceID {
+                // Graph and device changes happen with the engine fully stopped, not just paused.
+                engine.stop()
+                releaseExclusive()
+                bind(resolved.id, how: resolved.how)
+            }
         }
-        if resolved.id != deviceID {
-            // Graph and device changes happen with the engine fully stopped, not just paused.
-            engine.stop()
-            bind(resolved.id, how: resolved.how)
-        }
-        configureDeviceRate(for: rate)
+        configureDevice(for: rate)
         let graphRate = lock.withLock { ringRate }
         if sourceNode == nil || abs(graphRate - rate) > 0.5 {
             engine.stop()
@@ -422,31 +526,40 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         deviceID = device
         deviceName = CoreAudioHAL.name(of: device)
         if let uid = CoreAudioHAL.uid(of: device) {
-            UserDefaults.standard.set(uid, forKey: Self.lastDeviceKey)
+            AppDefaults.store.set(uid, forKey: Self.lastDeviceKey)
         }
         watchDataSource(of: device)
         DebugLog.log("Output: \(deviceName) (\(how)), now at \(Format.sampleRate(CoreAudioHAL.nominalSampleRate(of: device)))")
     }
 
-    private func configureDeviceRate(for rate: Double) {
+    /// Gets the output ready for a song at `rate`: exclusive mode when it's on, the song's
+    /// sample rate, and the most bits the output has at that rate. Nothing is changed while
+    /// another app plays through the output (a call, a video): that would interrupt it.
+    private func configureDevice(for rate: Double) {
         guard deviceID != 0, rate > 0 else { return }
+        adoptSettingsToPutBack(of: deviceID)
+        let others = Self.otherAppsUsingOutput(deviceID)
+        updateExclusive(others: others)
+        configureRate(rate, others: others)
+        configureBitDepth(others: others)
+        sharedWith = others.isEmpty ? nil : Self.who(others)
+        sharedCheckedAt = .now()
+    }
+
+    private func configureRate(_ rate: Double, others: [String]) {
         let current = CoreAudioHAL.nominalSampleRate(of: deviceID)
         let target = Self.bestDeviceRate(for: rate, supported: CoreAudioHAL.availableSampleRates(of: deviceID), current: current)
-        deviceRateNote = nil
+        rateLimit = nil
         if abs(target - current) > 0.5 {
-            let others = Self.otherAppsUsingOutput(deviceID)
             if !others.isEmpty {
                 // A call or a video is using this output right now. Changing its rate would
                 // interrupt that app, so this song is converted instead.
-                let who = others.count == 1 ? others[0] : "\(others[0]) and \(others.count - 1) more"
-                deviceRateNote = "\(who) is using \(deviceName), so this song is converted to \(Format.sampleRate(current))."
-                DebugLog.log(deviceRateNote ?? "")
+                rateLimit = (.otherApps(Self.who(others)), rate, current)
+                DebugLog.log("\(Self.who(others)) is using \(deviceName), so the song is converted to \(Format.sampleRate(current))")
                 return
             }
             engine.stop()
-            if originalRates[deviceID] == nil {
-                originalRates[deviceID] = current
-            }
+            rememberOriginalSettings(of: deviceID)
             let started = DispatchTime.now()
             if CoreAudioHAL.setNominalSampleRate(target, of: deviceID) {
                 DebugLog.log("\(deviceName): \(Format.sampleRate(current)) → \(Format.sampleRate(target)) in \(milliseconds(since: started)) ms")
@@ -456,9 +569,208 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             }
         }
         let now = CoreAudioHAL.nominalSampleRate(of: deviceID)
-        if abs(now - rate) > 0.5 && deviceRateNote == nil {
-            deviceRateNote = "\(deviceName) can't run at \(Format.sampleRate(rate)), so this song is converted to \(Format.sampleRate(now))."
+        if abs(now - rate) > 0.5 {
+            rateLimit = (.device, rate, now)
         }
+    }
+
+    /// Puts the output at the most bits it has at its current rate (24 or 32), so 24-bit songs
+    /// keep every bit. The output's format before goes back at quit.
+    private func configureBitDepth(others: [String]) {
+        outputBits = 0
+        bitsLimit = nil
+        guard let stream = CoreAudioHAL.firstOutputStream(of: deviceID),
+              let current = CoreAudioHAL.physicalFormat(of: stream) else { return }
+        outputBits = CoreAudioHAL.resolution(of: current)
+        let rate = CoreAudioHAL.nominalSampleRate(of: deviceID)
+        guard let best = CoreAudioHAL.bestPhysicalFormat(at: rate, current: current,
+                                                         available: CoreAudioHAL.availablePhysicalFormats(of: stream)),
+              CoreAudioHAL.resolution(of: best) > outputBits else {
+            bitsLimit = .device
+            return
+        }
+        guard others.isEmpty else {
+            bitsLimit = .otherApps(Self.who(others))
+            return
+        }
+        engine.stop()
+        rememberOriginalSettings(of: deviceID)
+        let started = DispatchTime.now()
+        if CoreAudioHAL.setPhysicalFormat(best, of: stream) {
+            DebugLog.log("\(deviceName): \(CoreAudioHAL.describe(current)) → \(CoreAudioHAL.describe(best)) in \(milliseconds(since: started)) ms")
+            try? engine.outputNode.auAudioUnit.setDeviceID(deviceID)
+            rateSettle = (until: .now() + .seconds(3), baseline: configurationChanges.load(ordering: .acquiring))
+        } else {
+            bitsLimit = .refused
+        }
+        if let now = CoreAudioHAL.physicalFormat(of: stream) {
+            outputBits = CoreAudioHAL.resolution(of: now)
+        }
+    }
+
+    private func rememberOriginalSettings(of device: AudioDeviceID) {
+        guard originalSettings[device] == nil else { return }
+        let stream = CoreAudioHAL.firstOutputStream(of: device)
+        var rate = CoreAudioHAL.nominalSampleRate(of: device)
+        var format = stream.flatMap { CoreAudioHAL.physicalFormat(of: $0) }
+        if let uid = CoreAudioHAL.uid(of: device) {
+            var saved = AppDefaults.store.dictionary(forKey: Self.settingsToPutBackKey) ?? [:]
+            if let entry = saved[uid] as? [String: Any], let savedRate = entry["rate"] as? Double {
+                // FlacDeck didn't get to put this output back last time: what it had before
+                // then is what goes back.
+                rate = savedRate
+                if stream != nil, let data = entry["format"] as? Data, let savedFormat = Self.format(from: data) {
+                    format = savedFormat
+                }
+                DebugLog.log("\(CoreAudioHAL.name(of: device)) wasn't put back last time: it goes back to \(format.map(CoreAudioHAL.describe) ?? Format.sampleRate(rate)) when FlacDeck quits")
+            } else {
+                var entry: [String: Any] = ["rate": rate]
+                if let format {
+                    entry["format"] = Self.data(of: format)
+                }
+                saved[uid] = entry
+                AppDefaults.store.set(saved, forKey: Self.settingsToPutBackKey)
+            }
+        }
+        originalSettings[device] = (rate, stream, format)
+    }
+
+    /// An output that wasn't put back last time (a crash, a force quit, or it was unplugged)
+    /// goes back at quit even if FlacDeck doesn't change it this time.
+    private func adoptSettingsToPutBack(of device: AudioDeviceID) {
+        guard originalSettings[device] == nil, let uid = CoreAudioHAL.uid(of: device),
+              let saved = AppDefaults.store.dictionary(forKey: Self.settingsToPutBackKey), saved[uid] != nil else { return }
+        rememberOriginalSettings(of: device)
+    }
+
+    private static func data(of format: AudioStreamBasicDescription) -> Data {
+        withUnsafeBytes(of: format) { Data($0) }
+    }
+
+    private static func format(from data: Data) -> AudioStreamBasicDescription? {
+        guard data.count == MemoryLayout<AudioStreamBasicDescription>.size else { return nil }
+        return data.withUnsafeBytes { $0.loadUnaligned(as: AudioStreamBasicDescription.self) }
+    }
+
+    // MARK: Exclusive mode (control queue)
+
+    /// Takes the output for FlacDeck alone (hog mode) when exclusive mode is on and no other
+    /// app is playing through it, or gives it back when exclusive mode is off. While FlacDeck
+    /// has it, macOS moves the Mac's output (other apps, alerts, the volume keys) to another
+    /// device, like the Mac's speakers, and back when FlacDeck lets go.
+    private func updateExclusive(others: [String]) {
+        exclusiveNote = nil
+        guard exclusiveMode, deviceID != 0 else {
+            releaseExclusive()
+            return
+        }
+        if hoggedDevice == deviceID {
+            return
+        }
+        releaseExclusive()
+        guard CoreAudioHAL.canHog(deviceID) else {
+            exclusiveNote = "\(deviceName) can't be used in exclusive mode."
+            return
+        }
+        guard others.isEmpty else {
+            exclusiveNote = "\(Self.who(others)) is playing through \(deviceName), so FlacDeck shares it."
+            return
+        }
+        let me = getpid()
+        let owner = CoreAudioHAL.hogModeOwner(of: deviceID)
+        if owner == me {
+            hoggedDevice = deviceID
+            return
+        }
+        if let owner, owner != -1 {
+            let app = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "Another app"
+            exclusiveNote = "\(app) has \(deviceName) to itself, so FlacDeck can't."
+            return
+        }
+        if CoreAudioHAL.toggleHogMode(of: deviceID) == me {
+            hoggedDevice = deviceID
+            if !engine.isRunning {
+                exclusiveSettle = true
+            }
+            DebugLog.log("Exclusive mode: \(deviceName) is FlacDeck's alone")
+        } else {
+            exclusiveNote = "\(deviceName) can't be used in exclusive mode."
+        }
+    }
+
+    /// Lets other apps use the output again.
+    private func releaseExclusive() {
+        guard hoggedDevice != 0 else { return }
+        let device = hoggedDevice
+        hoggedDevice = 0
+        guard CoreAudioHAL.isAlive(device), CoreAudioHAL.hogModeOwner(of: device) == getpid() else { return }
+        let movedAway = CoreAudioHAL.defaultOutputDevice() != device
+        CoreAudioHAL.toggleHogMode(of: device)
+        guard movedAway else {
+            DebugLog.log("Exclusive mode: gave \(CoreAudioHAL.name(of: device)) back")
+            return
+        }
+        // macOS points the Mac's output back to this device a moment later. Wait for that, so a
+        // quick resume doesn't find the other device as the Mac's output.
+        let started = DispatchTime.now()
+        let deadline = started + .milliseconds(1000)
+        while CoreAudioHAL.defaultOutputDevice() != device && DispatchTime.now() < deadline {
+            usleep(5_000)
+        }
+        let back = CoreAudioHAL.defaultOutputDevice() == device
+        DebugLog.log("Exclusive mode: gave \(CoreAudioHAL.name(of: device)) back, Mac output "
+            + (back ? "back on it after \(milliseconds(since: started)) ms" : "still \(CoreAudioHAL.name(of: CoreAudioHAL.defaultOutputDevice()))"))
+    }
+
+    /// FlacDeck has `device` to itself right now.
+    private func holdsExclusive(_ device: AudioDeviceID) -> Bool {
+        device != 0 && hoggedDevice == device && CoreAudioHAL.isAlive(device)
+    }
+
+    private static func who(_ apps: [String]) -> String {
+        apps.count == 1 ? apps[0] : "\(apps[0]) and \(apps.count - 1) more"
+    }
+
+    /// The note under the song in Now Playing when the output can't play it untouched: the
+    /// rate, the bit depth, and exclusive mode when it's on but couldn't be had.
+    private func outputNote(songBits: Int) -> String? {
+        var sentences: [String] = []
+        let bitsShort = songBits > 0 && outputBits > 0 && songBits > outputBits
+        let rateText = rateLimit.map { Format.sampleRate($0.outputRate) }
+        let bitsText = "\(outputBits)-bit"
+        switch (rateLimit?.limit, bitsShort ? bitsLimit ?? .device : nil) {
+        case (.otherApps(let who)?, .otherApps?):
+            sentences.append("\(who) is using \(deviceName), so this song is converted to \(rateText ?? "") and \(bitsText).")
+        case (.device?, .device?):
+            sentences.append("\(deviceName) can't run at \(Format.sampleRate(rateLimit?.songRate ?? 0)) or play \(songBits)-bit, so this song is converted to \(rateText ?? "") and \(bitsText).")
+        case (let rate, let bits):
+            if let rate, let rateLimit {
+                switch rate {
+                case .otherApps(let who):
+                    sentences.append("\(who) is using \(deviceName), so this song is converted to \(rateText ?? "").")
+                case .device, .refused:
+                    sentences.append("\(deviceName) can't run at \(Format.sampleRate(rateLimit.songRate)), so this song is converted to \(rateText ?? "").")
+                }
+            }
+            if let bits {
+                switch bits {
+                case .otherApps(let who):
+                    sentences.append("\(who) is using \(deviceName), so this song is converted to \(bitsText).")
+                case .device:
+                    sentences.append("\(deviceName) can't play \(songBits)-bit, so this song is converted to \(bitsText).")
+                case .refused:
+                    sentences.append("\(deviceName) didn't switch to \(songBits)-bit, so this song is converted to \(bitsText).")
+                }
+            }
+        }
+        if exclusiveMode, let exclusiveNote, !(sentences.first?.contains(" is using ") ?? false) {
+            sentences.append(exclusiveNote)
+        }
+        // An app that picked this output by hand can still play through it in exclusive mode.
+        if exclusiveMode, holdsExclusive(deviceID), let sharedWith {
+            sentences.append("\(sharedWith) is also playing through \(deviceName).")
+        }
+        return sentences.isEmpty ? nil : sentences.joined(separator: " ")
     }
 
     /// Other apps playing through the device, by name. FlacDeck's own playback never counts.
@@ -526,36 +838,94 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     /// Starts the output with `request` (.unity for a song's first sample, .fadeIn otherwise).
     /// Right after FlacDeck changes the device's sample rate, Core Audio reconfigures the engine
     /// once more shortly after it starts. Until that has happened the output plays silence,
-    /// so the song doesn't start, cut out and start again.
+    /// so the song doesn't start, cut out and start again. With Settings → Sound → Silence after
+    /// a rate change, the silence then lasts that long after the output (re)started, for DACs
+    /// that need a moment to lock to the new rate.
     private func startPlayback(_ request: RenderContext.Request) {
-        guard let settle = rateSettle, DispatchTime.now() < settle.until else {
-            rateSettle = nil
+        let rateBaseline = rateSettle.flatMap { DispatchTime.now() < $0.until ? $0.baseline : nil }
+        let exclusive = exclusiveSettle
+        rateSettle = nil
+        exclusiveSettle = false
+        guard rateBaseline != nil || exclusive else {
             renderContext?.send(request)
             startEngine()
             return
         }
-        rateSettle = nil
         renderContext?.send(.hold)
+        // After a rate change, count from before the change (its reconfiguration can already be
+        // underway). After taking the output, count from the start: it comes after that.
+        let baseline = exclusive ? configurationChanges.load(ordering: .acquiring) : (rateBaseline ?? 0)
         startEngine()
         let started = DispatchTime.now()
-        let deadline = started + .milliseconds(500)
-        while configurationChanges.load(ordering: .acquiring) == settle.baseline && DispatchTime.now() < deadline {
+        var lastStart = started
+        // A rate change brings one reconfiguration; exclusive mode can bring two (macOS moving
+        // the Mac's output away, then the engine following it), so it waits until things stay quiet.
+        // Taking the output with no rate change brings none, or macOS moving the Mac's output away
+        // about 170 ms in (both measured): 300 ms without one is enough.
+        let deadline = started + .milliseconds(exclusive ? 900 : 500)
+        let firstChangeDeadline = started + .milliseconds(exclusive && rateBaseline == nil ? 300 : (exclusive ? 900 : 500))
+        let quiet: UInt64 = 150_000_000
+        var seen = baseline
+        var lastChange = started
+        var reconfigured = 0
+        while DispatchTime.now() < deadline {
+            let count = configurationChanges.load(ordering: .acquiring)
+            if count != seen {
+                seen = count
+                lastChange = .now()
+                reconfigured += 1
+                if !engine.isRunning {
+                    engine.prepare()
+                    startEngine()
+                    lastStart = .now()
+                }
+                if !exclusive {
+                    break
+                }
+            }
+            if reconfigured > 0 && DispatchTime.now().uptimeNanoseconds > lastChange.uptimeNanoseconds + quiet {
+                break
+            }
+            if reconfigured == 0 && DispatchTime.now() >= firstChangeDeadline {
+                break
+            }
             usleep(2_000)
         }
-        if configurationChanges.load(ordering: .acquiring) != settle.baseline {
-            if !engine.isRunning {
-                engine.prepare()
-                startEngine()
-            }
-            DebugLog.log("Output reconfigured for the new rate after \(milliseconds(since: started)) ms")
-        } else {
-            DebugLog.log("No reconfiguration after the rate change in \(milliseconds(since: started)) ms")
+        if !engine.isRunning {
+            engine.prepare()
+            startEngine()
+            lastStart = .now()
         }
+        let settled = milliseconds(since: started)
+        // The silence the DAC gets after a rate change, counted from when the output last started.
+        if rateBaseline != nil, rateChangeSilence > 0 {
+            let until = lastStart.uptimeNanoseconds + UInt64(rateChangeSilence * 1_000_000_000)
+            let now = DispatchTime.now().uptimeNanoseconds
+            if now < until {
+                usleep(useconds_t((until - now) / 1_000))
+            }
+        }
+        let silence = rateBaseline != nil && rateChangeSilence > 0 ? ", song after \(milliseconds(since: started)) ms (silence setting \(rateChangeSilence) s)" : ""
+        DebugLog.log((reconfigured > 0
+            ? "Output reconfigured \(reconfigured)× in \(settled) ms\(exclusive ? " after taking it for FlacDeck" : " for the new rate")"
+            : "No reconfiguration in \(settled) ms") + silence)
         renderContext?.send(request)
     }
 
     private func startEngine() {
         guard !engine.isRunning else { return }
+        // After Core Audio reconfigures the output, AVAudioEngine can fall back to the Mac's
+        // output. In exclusive mode that's another device (macOS moved its output away from
+        // FlacDeck's), so bind FlacDeck's device again before starting.
+        let unitDevice = engine.outputNode.auAudioUnit.deviceID
+        if deviceID != 0, unitDevice != deviceID {
+            do {
+                try engine.outputNode.auAudioUnit.setDeviceID(deviceID)
+                DebugLog.log("Output unit was on \(CoreAudioHAL.name(of: unitDevice)), back on \(deviceName)")
+            } catch {
+                DebugLog.log("Couldn't put the output unit back on \(deviceName): \(error.localizedDescription)")
+            }
+        }
         do {
             try engine.start()
             let rate = lock.withLock { ringRate }
@@ -583,14 +953,33 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         engine.pause()
     }
 
-    private func restoreDeviceRates() {
-        for (device, rate) in originalRates where CoreAudioHAL.isAlive(device) {
-            if abs(CoreAudioHAL.nominalSampleRate(of: device) - rate) > 0.5 {
-                CoreAudioHAL.setNominalSampleRate(rate, of: device)
-                DebugLog.log("Put \(CoreAudioHAL.name(of: device)) back to \(Format.sampleRate(rate))")
+    /// Puts every output back to the sample rate and bit depth it had before FlacDeck first
+    /// changed them.
+    private func restoreDeviceSettings() {
+        var saved = AppDefaults.store.dictionary(forKey: Self.settingsToPutBackKey) ?? [:]
+        for (device, original) in originalSettings where CoreAudioHAL.isAlive(device) {
+            if let uid = CoreAudioHAL.uid(of: device) {
+                saved[uid] = nil
+            }
+            let name = CoreAudioHAL.name(of: device)
+            if let stream = original.stream, let format = original.format,
+               let now = CoreAudioHAL.physicalFormat(of: stream), !CoreAudioHAL.sameFormat(now, format) {
+                if CoreAudioHAL.setPhysicalFormat(format, of: stream) {
+                    DebugLog.log("Put \(name) back to \(CoreAudioHAL.describe(format))")
+                }
+            }
+            if abs(CoreAudioHAL.nominalSampleRate(of: device) - original.rate) > 0.5 {
+                CoreAudioHAL.setNominalSampleRate(original.rate, of: device)
+                DebugLog.log("Put \(name) back to \(Format.sampleRate(original.rate))")
             }
         }
-        originalRates.removeAll()
+        originalSettings.removeAll()
+        // An output that's unplugged right now keeps its entry, for the next time it's used.
+        if saved.isEmpty {
+            AppDefaults.store.removeObject(forKey: Self.settingsToPutBackKey)
+        } else {
+            AppDefaults.store.set(saved, forKey: Self.settingsToPutBackKey)
+        }
     }
 
     // MARK: Device changes (control queue)
@@ -614,7 +1003,14 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private func outputDeviceChanged(reason: String) {
         // Nothing bound yet: the next play() picks the output.
         guard deviceID != 0 else { return }
-        let lastUID = UserDefaults.standard.string(forKey: Self.lastDeviceKey)
+        // Taking the output for itself (exclusive mode) makes macOS point the Mac's output
+        // elsewhere: FlacDeck stays. If its output went away, it isn't held anymore and the
+        // code below pauses.
+        if holdsExclusive(deviceID) && CoreAudioHAL.outputDevices().contains(deviceID) {
+            DebugLog.log("\(reason) while \(deviceName) is FlacDeck's alone: staying on it")
+            return
+        }
+        let lastUID = AppDefaults.store.string(forKey: Self.lastDeviceKey)
         guard let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID), resolved.id != deviceID else { return }
         let previous = deviceID
         let previousStillThere = CoreAudioHAL.outputDevices().contains(previous) && CoreAudioHAL.isAlive(previous)
@@ -624,10 +1020,11 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         let heard = audiblePosition()
         fadeOutAndPause()
         engine.stop()
+        releaseExclusive()
         bind(resolved.id, how: resolved.how)
         let rate = lock.withLock { ringRate }
         if rate > 0 {
-            configureDeviceRate(for: rate)
+            configureDevice(for: rate)
         }
         engine.prepare()
 
@@ -651,8 +1048,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
 
     private func engineConfigurationChanged() {
         DebugLog.log("Audio engine configuration changed (running: \(engine.isRunning))")
-        let lastUID = UserDefaults.standard.string(forKey: Self.lastDeviceKey)
-        if let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID), resolved.id != deviceID, deviceID != 0 {
+        let lastUID = AppDefaults.store.string(forKey: Self.lastDeviceKey)
+        if let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID), resolved.id != deviceID, deviceID != 0,
+           !holdsExclusive(deviceID) {
             outputDeviceChanged(reason: "Engine configuration changed")
             return
         }
@@ -816,6 +1214,16 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             drainedSince = nil
         }
 
+        if wantsToPlay, deviceID != 0, DispatchTime.now().uptimeNanoseconds > sharedCheckedAt.uptimeNanoseconds + 1_000_000_000 {
+            sharedCheckedAt = .now()
+            let others = Self.otherAppsUsingOutput(deviceID)
+            let now = others.isEmpty ? nil : Self.who(others)
+            if now != sharedWith {
+                sharedWith = now
+                DebugLog.log(now.map { "\($0) is playing through \(deviceName) too" } ?? "No other app is playing through \(deviceName)")
+            }
+        }
+
         if let context = renderContext {
             let dropouts = context.underrunFrames.load(ordering: .relaxed)
             if dropouts > underrunsLogged {
@@ -856,7 +1264,11 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         status.isPlaying = wantsToPlay
         status.deviceName = deviceName
         status.deviceSampleRate = deviceID != 0 ? CoreAudioHAL.nominalSampleRate(of: deviceID) : 0
-        status.rateNote = deviceRateNote
+        status.outputBits = outputBits
+        status.isExclusive = holdsExclusive(deviceID)
+        status.sharedWith = sharedWith
+        let songBits = lock.withLock { segments.first?.item.bitDepth ?? 0 }
+        status.rateNote = outputNote(songBits: songBits)
         statusLock.withLock { currentStatus = status }
     }
 
@@ -981,4 +1393,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private func milliseconds(since start: DispatchTime) -> Int {
         Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
     }
+}
+
+/// A decoder that can go away, to see when the decoder thread has let go of it.
+nonisolated struct WeakDecoder {
+    weak var decoder: AudioDecoder?
 }

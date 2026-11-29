@@ -199,10 +199,33 @@ struct QualityLine: View {
         guard player.outputSampleRate > 0, track.sampleRate > 0 else {
             return player.outputName.isEmpty ? "" : player.outputName
         }
+        let rate = Format.sampleRate(player.outputSampleRate)
+        let output = Self.heardBits(song: track.bitDepth, output: player.outputBits).map { "\($0)-bit \(rate)" } ?? rate
         if Int(player.outputSampleRate.rounded()) == track.sampleRate {
-            return "Plays at \(Format.sampleRate(player.outputSampleRate)), no resampling"
+            if isBitPerfectButForVolume {
+                return player.volumeLeavesMusicUntouched
+                    ? "Bit-perfect at \(output), exclusive"
+                    : "Plays at \(output), bit-perfect at 100% volume"
+            }
+            return "Plays at \(output), no resampling"
         }
-        return "Plays at \(Format.sampleRate(player.outputSampleRate))"
+        return "Plays at \(output)"
+    }
+
+    /// The bits the song plays with: all of its own when the output takes at least as many (a
+    /// 24-bit song in a 32-bit output is still 24 bits, with zeros below), else the output's.
+    /// Nil for songs without a fixed bit depth (MP3, AAC) or an output that didn't say.
+    static func heardBits(song: Int, output: Int) -> Int? {
+        guard song > 0, output > 0 else { return nil }
+        return min(song, output)
+    }
+
+    /// Every bit of the file reaches the output untouched, but for FlacDeck's own volume: the
+    /// song's own rate (checked by the caller), enough bits, and the output to itself with no
+    /// other app on it. The volume is the last condition: left to the Mac, or at 100%.
+    private var isBitPerfectButForVolume: Bool {
+        player.isExclusive && player.sharedWith == nil
+            && track.bitDepth > 0 && track.bitDepth <= 24 && player.outputBits >= track.bitDepth
     }
 }
 

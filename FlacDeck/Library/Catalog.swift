@@ -36,8 +36,12 @@ nonisolated enum Catalog {
     }
 
     static func build(from tracks: [Track], version: Int) -> Snapshot {
-        let albums = makeAlbums(from: tracks)
-        let artists = makeArtists(from: tracks, albums: albums)
+        // A hundred thousand songs share a few thousand album and artist names: each name is
+        // folded once, not once per song (or per comparison).
+        var folds = FoldCache()
+        let albumIDs = tracks.map { albumID(of: $0, folds: &folds) }
+        let albums = makeAlbums(from: tracks, albumIDs: albumIDs)
+        let artists = makeArtists(from: tracks, albumIDs: albumIDs, albums: albums, folds: &folds)
         return Snapshot(version: version,
                         albums: albums,
                         artists: artists,
@@ -48,6 +52,27 @@ nonisolated enum Catalog {
     private static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `fold`, remembered for each text it has seen.
+    private struct FoldCache {
+        private var folded: [String: String] = [:]
+
+        mutating func fold(_ text: String) -> String {
+            if let known = folded[text] {
+                return known
+            }
+            let result = Catalog.fold(text)
+            folded[text] = result
+            return result
+        }
+    }
+
+    private static func albumID(of track: Track, folds: inout FoldCache) -> String? {
+        let title = folds.fold(track.album)
+        guard !title.isEmpty else { return nil }
+        let owner = track.albumArtist.isEmpty ? "folder:" + track.folder : folds.fold(track.albumArtist)
+        return title + "\u{1F}" + owner
     }
 
     /// An artist's id from their name.
@@ -63,18 +88,20 @@ nonisolated enum Catalog {
         return title + "\u{1F}" + owner
     }
 
-    private static func makeAlbums(from tracks: [Track]) -> [Album] {
-        var groups: [String: [Track]] = [:]
+    private static func makeAlbums(from tracks: [Track], albumIDs: [String?]) -> [Album] {
+        var groups: [String: [Int]] = [:]
         var order: [String] = []
-        for track in tracks {
-            guard let id = albumID(of: track) else { continue }
+        for (index, id) in albumIDs.enumerated() {
+            guard let id else { continue }
             if groups[id] == nil {
                 order.append(id)
             }
-            groups[id, default: []].append(track)
+            groups[id, default: []].append(index)
         }
         let albums = order.compactMap { id -> Album? in
-            guard let songs = groups[id], let first = songs.first else { return nil }
+            guard let indices = groups[id], let firstIndex = indices.first else { return nil }
+            let songs = indices.map { tracks[$0] }
+            let first = tracks[firstIndex]
             let sorted = songs.sorted {
                 $0.discTrackOrder != $1.discTrackOrder
                     ? $0.discTrackOrder < $1.discTrackOrder
@@ -126,43 +153,57 @@ nonisolated enum Catalog {
         return names
     }
 
-    private static func makeArtists(from tracks: [Track], albums: [Album]) -> [Artist] {
-        var songsByArtist: [String: [Track]] = [:]
+    private static func makeArtists(from tracks: [Track], albumIDs: [String?], albums: [Album],
+                                    folds: inout FoldCache) -> [Artist] {
+        var songsByArtist: [String: [Int]] = [:]
         var names: [String: String] = [:]
-        for track in tracks {
-            for name in artistNames(of: track) {
-                let key = fold(name)
-                songsByArtist[key, default: []].append(track)
+        // Most songs share their artist tag with others: split each tag once.
+        var namesInTag: [String: [String]] = [:]
+        for (index, track) in tracks.enumerated() {
+            let tag = track.artist.isEmpty ? track.albumArtist : track.artist
+            let found: [String]
+            if let known = namesInTag[tag] {
+                found = known
+            } else {
+                found = Self.names(in: tag)
+                namesInTag[tag] = found
+            }
+            for name in found {
+                let key = folds.fold(name)
+                songsByArtist[key, default: []].append(index)
                 if names[key] == nil {
                     names[key] = name
                 }
             }
         }
         let albumOrder = Dictionary(albums.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
-        let artists = songsByArtist.compactMap { key, songs -> Artist? in
+        let albumRank = albumIDs.map { id in id.flatMap { albumOrder[$0] } ?? Int.max }
+        let artists = songsByArtist.compactMap { key, indices -> Artist? in
             guard let name = names[key] else { return nil }
-            let sorted = songs.sorted { left, right in
-                let leftAlbum = albumID(of: left).flatMap { albumOrder[$0] } ?? Int.max
-                let rightAlbum = albumID(of: right).flatMap { albumOrder[$0] } ?? Int.max
-                if leftAlbum != rightAlbum {
-                    return leftAlbum < rightAlbum
+            let sorted = indices.sorted { left, right in
+                if albumRank[left] != albumRank[right] {
+                    return albumRank[left] < albumRank[right]
                 }
-                if left.discTrackOrder != right.discTrackOrder {
-                    return left.discTrackOrder < right.discTrackOrder
+                let a = tracks[left]
+                let b = tracks[right]
+                if a.discTrackOrder != b.discTrackOrder {
+                    return a.discTrackOrder < b.discTrackOrder
                 }
-                return left.title.localizedStandardCompare(right.title) == .orderedAscending
+                return a.title.localizedStandardCompare(b.title) == .orderedAscending
             }
-            var albumIDs: [String] = []
-            for song in sorted {
-                if let id = albumID(of: song), !albumIDs.contains(id) {
-                    albumIDs.append(id)
+            var artistAlbums: [String] = []
+            var seen = Set<String>()
+            for index in sorted {
+                if let id = albumIDs[index], seen.insert(id).inserted {
+                    artistAlbums.append(id)
                 }
             }
+            let firstWithArt = sorted.first { tracks[$0].hasArtwork } ?? sorted.first
             return Artist(id: key,
                           name: name,
-                          trackIDs: sorted.map(\.id),
-                          albumIDs: albumIDs,
-                          coverTrackID: (sorted.first(where: \.hasArtwork) ?? sorted.first)?.id)
+                          trackIDs: sorted.map { tracks[$0].id },
+                          albumIDs: artistAlbums,
+                          coverTrackID: firstWithArt.map { tracks[$0].id })
         }
         return artists.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

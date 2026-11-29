@@ -33,7 +33,7 @@ enum UsageCount {
     /// Checks at launch, then every hour, so a FlacDeck that stays open for days still counts
     /// once on each of them, and a day without internet is sent later.
     static func start() {
-        guard isAvailable, timer == nil else { return }
+        guard isAvailable, timer == nil, !AppPaths.usesTestData else { return }
         sendIfDue()
         timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
             MainActor.assumeIsolated {
@@ -46,7 +46,7 @@ enum UsageCount {
     static func sendIfDue() {
         guard let appID, AppSettings.shared.shareUsageCount, !sending else { return }
         let today = day(Date())
-        guard UserDefaults.standard.string(forKey: lastSentKey) != today else { return }
+        guard AppDefaults.store.string(forKey: lastSentKey) != today else { return }
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let signal = Signal(
@@ -82,7 +82,7 @@ enum UsageCount {
             AppLog.app.notice("Usage count: TelemetryDeck answered \(status)")
             // Sent, or refused for good (4xx): done for today. A server error tries again.
             if (200..<500).contains(status) {
-                UserDefaults.standard.set(today, forKey: lastSentKey)
+                AppDefaults.store.set(today, forKey: lastSentKey)
             }
         }
     }
@@ -98,7 +98,7 @@ enum UsageCount {
     /// SHA-256 of a random ID made once for this Mac's FlacDeck. TelemetryDeck hashes it again
     /// on its side, so the ID itself never leaves the Mac.
     private static func hashedInstallID() -> String {
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.store
         let id: String
         if let saved = defaults.string(forKey: installIDKey) {
             id = saved

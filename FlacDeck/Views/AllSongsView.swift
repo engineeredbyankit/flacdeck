@@ -13,7 +13,7 @@ struct AllSongsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageHeader(title: "All Songs", subtitle: library.tracks.count == 1 ? "1 song" : "\(library.tracks.count) songs") {
+            PageHeader(title: "All Songs", subtitle: Self.summary(library.tracks)) {
                 PlayShuffleButtons(tracks: library.tracks, context: .allSongs)
             }
             .padding(.horizontal, 40)
@@ -82,6 +82,13 @@ struct AllSongsView: View {
         })
         return items
     }
+
+    /// "478 songs, 32 h 14 min", like a playlist's header.
+    static func summary(_ tracks: [Track]) -> String {
+        let count = tracks.count == 1 ? "1 song" : "\(tracks.count.formatted()) songs"
+        guard !tracks.isEmpty else { return count }
+        return "\(count), \(HomeView.duration(tracks.reduce(0) { $0 + $1.duration }))"
+    }
 }
 
 /// Search results across title, artist, album, genre, file and folder names.
@@ -94,7 +101,7 @@ struct SearchResultsView: View {
     var body: some View {
         let results = library.search(query)
         VStack(alignment: .leading, spacing: 10) {
-            PageHeader(title: "Search", subtitle: results.count == 1 ? "1 song" : "\(results.count) songs") {
+            PageHeader(title: "Search", subtitle: results.count == 1 ? "1 song" : "\(results.count.formatted()) songs") {
                 PlayShuffleButtons(tracks: results, context: .search)
             }
             .padding(.horizontal, 40)

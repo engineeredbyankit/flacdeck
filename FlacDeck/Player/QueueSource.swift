@@ -33,7 +33,7 @@ nonisolated struct QueueEntry: Identifiable, Hashable, Sendable {
     }
 
     var playbackItem: PlaybackItem {
-        PlaybackItem(entryID: id, url: track.url, name: track.title)
+        PlaybackItem(entryID: id, url: track.url, name: track.title, bitDepth: track.bitDepth)
     }
 }
 
@@ -54,18 +54,25 @@ nonisolated final class QueueSource: PlaybackItemProvider, @unchecked Sendable {
         }
     }
 
+    /// Songs whose file isn't there (on a drive that was unplugged) are skipped.
     func item(after entryID: UUID) -> PlaybackItem? {
-        lock.withLock {
-            guard !stopAfterCurrent else { return nil }
-            guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return nil }
+        let (candidates, repeatsOne) = lock.withLock { () -> ([QueueEntry], Bool) in
+            guard !stopAfterCurrent else { return ([], false) }
+            guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return ([], false) }
+            // A few hundred is plenty to get past the songs of an unplugged drive, without
+            // copying a queue of a hundred thousand songs.
             switch repeatMode {
             case .one:
-                return entries[index].playbackItem
+                return ([entries[index]], true)
             case .all:
-                return entries[(index + 1) % entries.count].playbackItem
+                return ((1...min(entries.count, 300)).map { entries[(index + $0) % entries.count] }, false)
             case .off:
-                return index + 1 < entries.count ? entries[index + 1].playbackItem : nil
+                return (Array(entries[(index + 1)...].prefix(300)), false)
             }
         }
+        if repeatsOne {
+            return candidates.first?.playbackItem
+        }
+        return candidates.first { FileManager.default.fileExists(atPath: $0.track.path) }?.playbackItem
     }
 }

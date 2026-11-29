@@ -22,6 +22,10 @@ struct RootView: View {
     @State private var renamingID: Int64?
     @State private var renameText = ""
     @State private var deletingID: Int64?
+    /// In full screen the toolbar only shows when the pointer is at the top of the screen
+    /// (hidesToolbarTitle), so the pages keep its height free above them, like in a window.
+    @State private var fullScreenTopSpace: CGFloat = 0
+    @State private var hostWindow = HostWindow()
 
     var body: some View {
         splitView
@@ -30,11 +34,22 @@ struct RootView: View {
             .background {
                 WindowConfigurator { window in
                     MainWindow.register(window)
+                    hostWindow.window = window
                     // Each page shows its own big title, so the toolbar shows none.
                     if window.titleVisibility != .hidden {
                         window.titleVisibility = .hidden
                     }
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
+                guard #available(macOS 15, *), let window = note.object as? NSWindow, window === hostWindow.window else { return }
+                // Still in a window here: the title bar and toolbar take what the content doesn't.
+                fullScreenTopSpace = max(window.frame.height - window.contentLayoutRect.height, 0)
+                DebugLog.log("Full screen: \(Int(fullScreenTopSpace)) pt kept free above the pages")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { note in
+                guard let window = note.object as? NSWindow, window === hostWindow.window else { return }
+                fullScreenTopSpace = 0
             }
             // Clicking the desktop widget outside its buttons opens flacdeck://open. This window
             // takes it when it's open; when it isn't, SwiftUI opens one for it.
@@ -150,10 +165,13 @@ struct RootView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 sidebarFooter
             }
+            // Each column gets its safe area from the window, so both take the full screen space.
+            .safeAreaPadding(.top, fullScreenTopSpace)
         } detail: {
             // Each page puts the player bar under itself (playerBarInset): on the detail
             // column it would vanish as soon as a folder, album or artist opens.
             detail
+                .safeAreaPadding(.top, fullScreenTopSpace)
                 .hidesToolbarTitle()
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
@@ -405,12 +423,12 @@ struct ChooseFolderView: View {
                 Text("Choose your music folder")
                     .font(.title2.bold())
                     .foregroundStyle(palette.text)
-                Text("FlacDeck shows every song in it, folder by folder, and keeps up when you add or remove files.")
+                Text("FlacDeck shows every song in it, folder by folder, and keeps up when you add or remove files. You can add more folders later in Settings, from other drives too.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.secondaryText)
                     .frame(maxWidth: 360)
                 Button {
-                    library.chooseFolder()
+                    library.chooseFolders()
                 } label: {
                     Text("Choose Folder…")
                         .font(.system(size: 13, weight: .semibold))
@@ -427,13 +445,21 @@ struct ChooseFolderView: View {
     }
 }
 
+/// The window a view is in, kept without making SwiftUI update the view when it's set.
+final class HostWindow {
+    weak var window: NSWindow?
+}
+
 extension View {
-    /// Pages show their own big title, so the toolbar shows none (macOS 15 and later; the
-    /// window keeps its title for the Window menu).
+    /// Pages show their own big title, so the toolbar shows none (the window keeps its title
+    /// for the Window menu). In full screen the toolbar shows when the pointer goes to the top
+    /// of the screen, with the menu bar: macOS draws a full screen toolbar on a dark bar of its
+    /// own, over the window's black, silver or Liquid Glass background. macOS 15 and later.
     @ViewBuilder
     func hidesToolbarTitle() -> some View {
         if #available(macOS 15, *) {
             toolbar(removing: .title)
+                .windowToolbarFullScreenVisibility(.onHover)
         } else {
             self
         }

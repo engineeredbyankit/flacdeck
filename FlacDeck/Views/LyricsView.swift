@@ -20,12 +20,23 @@ struct LyricsPanel: View {
         }
     }
 
+    /// How the lyrics' source reads after "Synced lyrics" or "Lyrics" in the header.
+    static func sourcePhrase(_ source: String) -> String {
+        switch source {
+        case "Added by you": "added by you"
+        case "Saved in the song file": "from the song file"
+        case "lrc file next to the song": "from the .lrc file next to the song"
+        case "txt file next to the song": "from the .txt file next to the song"
+        default: "from \(source)"
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 6) {
             Image(systemName: "quote.bubble")
             Text(store.lyrics?.synced == true ? "Synced lyrics" : "Lyrics")
             if let source = store.lyrics?.source {
-                Text("from \(source)")
+                Text(Self.sourcePhrase(source))
                     .foregroundStyle(.tertiary)
             }
             Spacer()

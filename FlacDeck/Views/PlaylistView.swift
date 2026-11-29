@@ -138,9 +138,13 @@ struct PlaylistView: View {
     }
 
     private func summary(_ tracks: [Track], missing: Int) -> String {
-        let count = tracks.count == 1 ? "1 song" : "\(tracks.count) songs"
+        let count = tracks.count == 1 ? "1 song" : "\(tracks.count.formatted()) songs"
         let total = tracks.reduce(0) { $0 + $1.duration }
         var line = tracks.isEmpty ? count : "\(count), \(HomeView.duration(total))"
+        let away = tracks.filter { !library.isAvailable($0) }.count
+        if away > 0 {
+            line += away == 1 ? ". 1 is on a drive that isn't connected" : ". \(away) are on a drive that isn't connected"
+        }
         if missing > 0 {
             line += missing == 1 ? ". 1 file is missing" : ". \(missing) files are missing"
         }
@@ -341,7 +345,7 @@ struct AddSongsSheet: View {
                     Text(item.node.name)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(item.node.totalCount == 1 ? "1 song" : "\(item.node.totalCount) songs")
+                    Text(item.node.totalCount == 1 ? "1 song" : "\(item.node.totalCount.formatted()) songs")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

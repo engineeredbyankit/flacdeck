@@ -7,11 +7,23 @@ nonisolated struct ScanSummary: Sendable {
     var removed = 0
     var unreadable = 0
     var seconds: Double = 0
+    /// How the music folder was when the scan ended. When it isn't connected (a drive
+    /// unplugged during the scan), nothing was removed.
+    var folderState: MusicFolder.State = .connected
+    /// False when some folders or files inside couldn't be read: then songs that weren't
+    /// found were kept, not removed.
+    var complete = true
 
     var changed: Bool { added + updated + removed > 0 }
 
     var text: String {
-        "\(filesFound) songs (\(added) new, \(updated) changed, \(removed) removed, \(unreadable) unreadable) in \(String(format: "%.1f", seconds)) s"
+        var line = "\(filesFound) songs (\(added) new, \(updated) changed, \(removed) removed, \(unreadable) unreadable) in \(String(format: "%.1f", seconds)) s"
+        if folderState != .connected {
+            line += ", folder \(folderState)"
+        } else if !complete {
+            line += ", some folders couldn't be read so nothing was removed"
+        }
+        return line
     }
 
     /// "2 new, 1 removed" or "no changes", for Settings.
@@ -24,8 +36,10 @@ nonisolated struct ScanSummary: Sendable {
     }
 }
 
-/// Brings the database in line with the music folder: new files get their tags read,
+/// Brings the database in line with one music folder: new files get their tags read,
 /// changed files are read again, missing files are removed. Unchanged files only cost a stat.
+/// Songs are only removed when the whole folder was read and it's still there at the end, so
+/// a drive that's unplugged, or a folder macOS won't open, never empties the library.
 nonisolated enum LibraryScanner {
     static let audioExtensions: Set<String> = ["flac", "mp3", "m4a", "aac", "alac", "wav", "aif", "aiff", "aifc", "caf"]
 
@@ -36,14 +50,20 @@ nonisolated enum LibraryScanner {
         let modifiedAt: Double
     }
 
-    static func scan(root: URL, database: LibraryDatabase,
+    static func scan(folder: String, database: LibraryDatabase,
                      progress: @escaping @Sendable (_ done: Int, _ total: Int) -> Void) async throws -> ScanSummary {
         let started = Date()
         var summary = ScanSummary()
-        let files = listAudioFiles(in: root)
+        let before = MusicFolder.check(folder)
+        guard before == .connected else {
+            summary.folderState = before
+            return summary
+        }
+        let listing = listAudioFiles(in: URL(fileURLWithPath: folder, isDirectory: true))
+        let files = listing.files
         summary.filesFound = files.count
 
-        let known = try database.fileStamps()
+        let known = try database.fileStamps(under: folder)
         var jobs: [(file: FileInfo, stamp: LibraryDatabase.FileStamp?)] = []
         for file in files {
             if let stamp = known[file.path] {
@@ -54,8 +74,6 @@ nonisolated enum LibraryScanner {
                 jobs.append((file, nil))
             }
         }
-        let onDisk = Set(files.map(\.path))
-        let removedIDs = known.filter { !onDisk.contains($0.key) }.map { $0.value.id }
 
         let now = Date().timeIntervalSince1970
         var batch: [Track] = []
@@ -94,24 +112,43 @@ nonisolated enum LibraryScanner {
             }
         }
         try database.save(batch)
-        try database.deleteTracks(ids: removedIDs)
-        summary.removed = removedIDs.count
+
+        summary.complete = listing.failures == 0
+        summary.folderState = MusicFolder.check(folder)
+        if summary.folderState == .connected && summary.complete {
+            let onDisk = Set(files.map(\.path))
+            let removedIDs = known.filter { !onDisk.contains($0.key) }.map { $0.value.id }
+            try database.deleteTracks(ids: removedIDs)
+            summary.removed = removedIDs.count
+        }
         summary.seconds = Date().timeIntervalSince(started)
         return summary
     }
 
-    static func listAudioFiles(in root: URL) -> [FileInfo] {
+    /// Every audio file under `root`, and how many folders or files couldn't be read.
+    static func listAudioFiles(in root: URL) -> (files: [FileInfo], failures: Int) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        var failures = 0
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else { return [] }
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { url, error in
+                failures += 1
+                if failures <= 5 {
+                    DebugLog.log("Couldn't read \(url.path(percentEncoded: false)): \(error.localizedDescription)")
+                }
+                return true
+            }
+        ) else { return ([], 1) }
         var files: [FileInfo] = []
         while let url = enumerator.nextObject() as? URL {
-            guard audioExtensions.contains(url.pathExtension.lowercased()),
-                  let values = try? url.resourceValues(forKeys: Set(keys)),
-                  values.isRegularFile == true else { continue }
+            guard audioExtensions.contains(url.pathExtension.lowercased()) else { continue }
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
+                failures += 1
+                continue
+            }
+            guard values.isRegularFile == true else { continue }
             files.append(FileInfo(
                 url: url,
                 path: AppPaths.normalized(url),
@@ -119,7 +156,7 @@ nonisolated enum LibraryScanner {
                 modifiedAt: values.contentModificationDate?.timeIntervalSince1970 ?? 0
             ))
         }
-        return files
+        return (files, failures)
     }
 
     static func readTrack(_ file: FileInfo, existing: LibraryDatabase.FileStamp?, now: Double) async -> Track? {

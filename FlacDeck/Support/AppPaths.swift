@@ -2,7 +2,36 @@ import Foundation
 
 /// Where FlacDeck keeps its own files: ~/Library/Application Support/FlacDeck.
 nonisolated enum AppPaths {
+    #if DEBUG
+    /// Debug builds use the folder named in `.debug/data-root.txt`, when there is one, instead
+    /// of Application Support, and their own settings too (AppDefaults), so tests never touch
+    /// the real library, playlists or settings.
+    static let testDataFolder: URL? = {
+        let file = DebugLog.folder.appending(path: "data-root.txt")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        let path = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return nil }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+    #endif
+
+    /// True in a debug build that runs on test data (see testDataFolder).
+    static var usesTestData: Bool {
+        #if DEBUG
+        testDataFolder != nil
+        #else
+        false
+        #endif
+    }
+
     static let supportFolder: URL = {
+        #if DEBUG
+        if let testDataFolder {
+            return testDataFolder
+        }
+        #endif
         let files = FileManager.default
         let base = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let folder = base.appending(path: "FlacDeck", directoryHint: .isDirectory)
@@ -26,6 +55,20 @@ nonisolated enum AppPaths {
             path.removeLast()
         }
         return path
+    }
+}
+
+/// FlacDeck's settings. A debug build on test data keeps its own (AppPaths.testDataFolder).
+nonisolated enum AppDefaults {
+    static let testSuiteName = "com.engineeredbyankit.flacdeck.test"
+
+    static var store: UserDefaults {
+        #if DEBUG
+        if AppPaths.usesTestData, let test = UserDefaults(suiteName: testSuiteName) {
+            return test
+        }
+        #endif
+        return .standard
     }
 }
 

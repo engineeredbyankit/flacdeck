@@ -16,6 +16,9 @@ import Foundation
 ///     upnext | upnext move <from> <to> | upnext remove <index> | upnext clear | upnext add|next <title words> | shot [name]
 ///     lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists | widget [restart|cmd <command>] | watch on|off
 ///     window close|status|tables|settings|sidebar|about | openurl <url>
+///     folders | addfolder <path> | removefolder <path> | checkfolders | exclusive on|off | mem | quit
+///     silence <seconds> | appname <bundle ID or -> [pid] | fixedvolume on|off
+///     searchbench <text> | recentbench | playlist pathadd <id> <path>
 final class DebugCommands {
     static let shared = DebugCommands()
 
@@ -355,9 +358,64 @@ final class DebugCommands {
                 if let id {
                     player.play(app.playlists.tracks(in: id, library: library), startAt: 0, shuffled: false, context: .playlist(id))
                 }
+            case "pathadd":
+                if let id, words.count > 2 {
+                    app.playlists.add(paths: [words[2]], to: id)
+                    DebugLog.log("playlist \(id): added \(words[2])")
+                }
             default:
                 DebugLog.log("playlist: unknown action \(action)")
             }
+        case "folders":
+            for folder in library.musicFolders {
+                DebugLog.log("music folder \(folder.name): \(folder.path), \(folder.state), \(folder.songCount) songs")
+            }
+            DebugLog.log("folders: \(library.tracks.count) songs shown, unavailable: \(library.unavailablePrefixes), scanning \(library.isScanning), watching \(library.isWatching)")
+        case "addfolder":
+            // The same as picking the folder in Settings → Library → Add Folder…
+            library.addChosenFolders([AppPaths.normalized(URL(fileURLWithPath: argument, isDirectory: true))])
+        case "removefolder":
+            library.removeFolder(AppPaths.normalized(URL(fileURLWithPath: argument, isDirectory: true)))
+        case "appname":
+            // appname <bundle ID> [pid]: the name FlacDeck shows for an app playing through the output.
+            let parts = argument.split(separator: " ")
+            let pid = parts.count > 1 ? pid_t(parts[1]) ?? -1 : -1
+            let bundleID = parts.first.map(String.init) ?? ""
+            DebugLog.log("appname \(argument): \(CoreAudioHAL.appName(pid: pid, bundleID: bundleID == "-" ? nil : bundleID) ?? "nil")")
+        case "checkfolders":
+            library.refreshStates(reason: "debug command")
+        case "exclusive":
+            app.settings.exclusiveMode = argument != "off"
+            player.setExclusiveMode(argument != "off")
+            DebugLog.log("exclusive mode: \(argument != "off")")
+        case "fixedvolume":
+            // fixedvolume on|off: act as if the output had no volume macOS can set.
+            player.outputVolume.actsFixedForDebug = argument == "on"
+            DebugLog.log("fixedvolume: \(argument), bar \(String(format: "%.3f", player.volume)), "
+                + (player.usesOutputVolume ? "the Mac's volume" : "FlacDeck's own"))
+        case "silence":
+            // silence <seconds>: Settings → Sound → Silence after a rate change (0 is off).
+            let seconds = Double(argument) ?? 0
+            app.settings.rateChangeSilence = seconds
+            player.setRateChangeSilence(seconds)
+            DebugLog.log("silence after a rate change: \(seconds) s")
+        case "mem":
+            DebugLog.log("memory: \(Self.footprintMB()) MB footprint, \(library.tracks.count) songs shown")
+        case "searchbench":
+            let started = Date()
+            var count = 0
+            for _ in 0..<10 {
+                count = library.search(argument).count
+            }
+            DebugLog.log("searchbench “\(argument)”: \(count) results, \(Int(Date().timeIntervalSince(started) * 100)) ms per search")
+        case "recentbench":
+            let started = Date()
+            Task {
+                let recent = await library.recentlyAdded(limit: 8)
+                DebugLog.log("recentbench: \(recent.count) songs in \(Int(Date().timeIntervalSince(started) * 1000)) ms: " + recent.prefix(3).map(\.title).joined(separator: " | "))
+            }
+        case "quit":
+            NSApplication.shared.terminate(nil)
         case "search":
             let results = library.search(argument)
             DebugLog.log("search “\(argument)”: \(results.count) results: " + results.prefix(8).map(\.title).joined(separator: " | "))
@@ -468,7 +526,7 @@ final class DebugCommands {
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return [] }
         let files: [LibraryScanner.FileInfo]
         if isDirectory.boolValue {
-            files = LibraryScanner.listAudioFiles(in: url)
+            files = LibraryScanner.listAudioFiles(in: url).files
                 .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         } else {
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
@@ -586,6 +644,19 @@ final class DebugCommands {
 
     nonisolated private static func milliseconds(since date: Date) -> Int {
         Int(Date().timeIntervalSince(date) * 1000)
+    }
+}
+extension DebugCommands {
+    /// What Activity Monitor shows as Memory for FlacDeck, in MB.
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
     }
 }
 #endif

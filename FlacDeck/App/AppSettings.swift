@@ -104,10 +104,22 @@ final class AppSettings {
 
     var isGlass: Bool { effectiveWindowStyle == .glass }
 
-    /// Watch the music folder and pick up added, removed or changed songs on their own.
+    /// Watch the music folders and pick up added, removed or changed songs on their own.
     var watchFolder: Bool {
         didSet { defaults.set(watchFolder, forKey: Keys.watchFolder) }
     }
+
+    /// Settings → Sound: FlacDeck has the output to itself while a song plays (hog mode).
+    var exclusiveMode: Bool {
+        didSet { defaults.set(exclusiveMode, forKey: Keys.exclusiveMode) }
+    }
+
+    /// Settings → Sound: seconds of silence before a song after the output changes rate, for
+    /// DACs that need a moment to lock to it. 0 (off) by default.
+    var rateChangeSilence: Double {
+        didSet { defaults.set(rateChangeSilence, forKey: Keys.rateChangeSilence) }
+    }
+    static let rateChangeSilenceChoices: [Double] = [0, 0.25, 0.5, 1, 2]
 
     /// Called when the look changes (appearance, window style, accent), for the widget.
     @ObservationIgnored var onLookChange: (() -> Void)?
@@ -141,7 +153,7 @@ final class AppSettings {
         }
     }
 
-    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let defaults = AppDefaults.store
 
     private enum Keys {
         static let appearance = "appearance"
@@ -152,11 +164,13 @@ final class AppSettings {
         static let showLyrics = "showLyrics"
         static let lyricsOnline = "lyricsOnline"
         static let watchFolder = "watchFolder"
+        static let exclusiveMode = "exclusiveMode"
+        static let rateChangeSilence = "rateChangeSilence"
         static let shareUsageCount = "shareUsageCount"
     }
 
     init() {
-        let stored = UserDefaults.standard
+        let stored = AppDefaults.store
         appearance = AppearanceMode(rawValue: stored.string(forKey: Keys.appearance) ?? "") ?? .system
         windowStyle = WindowStyle(rawValue: stored.string(forKey: Keys.windowStyle) ?? "") ?? .glass
         accent = AccentStyle(rawValue: stored.string(forKey: Keys.accent) ?? "") ?? .silver
@@ -165,6 +179,8 @@ final class AppSettings {
         showLyrics = stored.object(forKey: Keys.showLyrics) as? Bool ?? true
         lyricsOnline = stored.object(forKey: Keys.lyricsOnline) as? Bool ?? true
         watchFolder = stored.object(forKey: Keys.watchFolder) as? Bool ?? true
+        exclusiveMode = stored.object(forKey: Keys.exclusiveMode) as? Bool ?? false
+        rateChangeSilence = min(max(stored.object(forKey: Keys.rateChangeSilence) as? Double ?? 0, 0), 2)
         shareUsageCount = stored.object(forKey: Keys.shareUsageCount) as? Bool ?? true
     }
 

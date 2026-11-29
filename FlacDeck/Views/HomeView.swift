@@ -75,8 +75,13 @@ struct HomeView: View {
 
     @ViewBuilder
     private func lists(_ summary: ListeningSummary) -> some View {
-        let recent = summary.recent.compactMap { item in library.track(path: item.path).map { ($0, item.playedAt) } }.prefix(5)
-        let most = summary.mostPlayed.compactMap { item in library.track(path: item.path).map { ($0, item.count) } }.prefix(5)
+        // Songs on a drive that isn't connected are left out until it's back.
+        let recent = summary.recent.compactMap { item in
+            library.track(path: item.path).flatMap { library.isAvailable($0) ? ($0, item.playedAt) : nil }
+        }.prefix(5)
+        let most = summary.mostPlayed.compactMap { item in
+            library.track(path: item.path).flatMap { library.isAvailable($0) ? ($0, item.count) : nil }
+        }.prefix(5)
         if !recent.isEmpty {
             HomeList(title: "Recently played",
                      tracks: recent.map { $0.0 },
@@ -99,10 +104,23 @@ struct HomeView: View {
 
     /// "477 songs in 10 folders"
     private var libraryLine: String {
+        let missing = library.musicFolders.filter { !$0.isAvailable }
         if library.tracks.isEmpty {
+            if !missing.isEmpty && missing.count == library.musicFolders.count {
+                return missing.count == 1
+                    ? "“\(missing[0].name)” isn't connected. Your music comes back when you connect it."
+                    : "Your music folders aren't connected. Your music comes back when you connect them."
+            }
             return library.isLoaded ? "Your music shows up here once FlacDeck finds it." : "Loading your library…"
         }
-        let songs = library.tracks.count == 1 ? "1 song" : "\(library.tracks.count) songs"
+        let songs = library.tracks.count == 1 ? "1 song" : "\(library.tracks.count.formatted()) songs"
+        if library.musicFolders.count > 1 {
+            var line = "\(songs) in \(library.musicFolders.count) music folders"
+            if !missing.isEmpty {
+                line += missing.count == 1 ? ", 1 not connected" : ", \(missing.count) not connected"
+            }
+            return line
+        }
         let folders = library.root?.children.count ?? 0
         if folders > 1 {
             return "\(songs) in \(folders) folders"
@@ -120,7 +138,10 @@ struct HomeView: View {
             switch item.context {
             case .folder(let path):
                 if let folder = library.folder(at: path), folder !== library.root {
-                    place = .folder(folder)
+                    // A folder on a drive that isn't connected has nothing to show right now.
+                    if folder.totalCount > 0 {
+                        place = .folder(folder)
+                    }
                 } else if let root = library.root, root.path == path {
                     place = .allSongs
                 }
@@ -270,7 +291,7 @@ struct PlaceTile: View {
         case .playlist: "Playlist"
         case .album(let album): album.artist
         case .artist: "Artist"
-        case .allSongs: "\(library.tracks.count) songs"
+        case .allSongs: "\(library.tracks.count.formatted()) songs"
         }
     }
 

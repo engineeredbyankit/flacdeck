@@ -21,6 +21,7 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .lyrics: LyricsSettings()
             case .library: LibrarySettings()
+            case .sound: SoundSettings()
             }
         }
         .frame(width: 560)
@@ -34,6 +35,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     case general
     case lyrics
     case library
+    case sound
 
     var id: String { rawValue }
 
@@ -42,6 +44,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "General"
         case .lyrics: "Lyrics"
         case .library: "Library"
+        case .sound: "Sound"
         }
     }
 
@@ -50,6 +53,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "slider.horizontal.3"
         case .lyrics: "quote.bubble"
         case .library: "folder"
+        case .sound: "hifispeaker"
         }
     }
 }
@@ -282,38 +286,58 @@ private struct LyricsSettings: View {
 
 private struct LibrarySettings: View {
     @Environment(LibraryModel.self) private var library
-    @Environment(PlayerController.self) private var player
     @Environment(ListeningHistory.self) private var history
     @Environment(AppSettings.self) private var settings
     @State private var confirmingClear = false
+    @State private var removing: MusicFolder?
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Folder") {
-                    Text(library.rootURL?.path(percentEncoded: false) ?? "None chosen")
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
+                if library.musicFolders.count > 5 {
+                    // Many folders scroll in place, so the window still fits on the screen.
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(library.musicFolders) { folder in
+                                MusicFolderRow(folder: folder) {
+                                    removing = folder
+                                }
+                                if folder.id != library.musicFolders.last?.id {
+                                    Divider()
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .frame(height: 290)
+                } else {
+                    ForEach(library.musicFolders) { folder in
+                        MusicFolderRow(folder: folder) {
+                            removing = folder
+                        }
+                    }
                 }
-                LabeledContent("Songs") {
-                    Text("\(library.tracks.count)")
-                        .monospacedDigit()
+                if library.musicFolders.isEmpty {
+                    Text("No music folder yet")
+                        .foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Change Folder…") {
-                        library.chooseFolder()
+                    Button("Add Folder…") {
+                        library.chooseFolders()
                     }
                     Button("Rescan Now") {
                         library.rescan(reason: "settings")
                     }
-                    .disabled(library.rootURL == nil || library.isScanning)
+                    .disabled(library.musicFolders.isEmpty || library.isScanning)
                     if library.isScanning {
                         ProgressView().controlSize(.small)
+                        Text(library.statusText)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
-                Toggle("Watch the folder for changes", isOn: watching)
+                Toggle("Watch the folders for changes", isOn: watching)
                 if let checked = library.lastScanAt {
                     LabeledContent("Last checked") {
                         Text("\(checked.formatted(date: .omitted, time: .shortened)), \(library.lastScanNote)")
@@ -321,20 +345,9 @@ private struct LibrarySettings: View {
                     }
                 }
             } header: {
-                Text("Music folder")
+                Text("Music folders")
             } footer: {
-                Text(library.isWatching
-                     ? "FlacDeck is watching this folder: songs you add, move, rename or delete show up on their own within a few seconds, in any folder inside it. Rescan Now is only needed if something looks off."
-                     : "FlacDeck isn't watching the folder. Press Rescan Now after you add or remove songs, or turn watching on.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Sound") {
-                LabeledContent("Output") {
-                    Text(player.outputName.isEmpty ? "Follows your Mac's output" : player.outputName)
-                        .foregroundStyle(.secondary)
-                }
-                Text("FlacDeck plays through whatever output your Mac uses and switches it to each song's sample rate, so nothing is resampled when the output supports that rate. FlacDeck's volume bar is your Mac's volume, so it moves with the volume keys, and FlacDeck sends the music untouched. On outputs whose volume macOS can't set, like some USB DACs, the bar is FlacDeck's own volume: at 100% the music plays untouched, below that FlacDeck turns it down.")
+                Text(footer)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -359,6 +372,28 @@ private struct LibrarySettings: View {
         } message: {
             Text("Home's recently played, most played and this week's listening start again from zero. Your songs and playlists stay.")
         }
+        .confirmationDialog("Remove “\(removing?.name ?? "")” from FlacDeck?", isPresented: removingBinding, presenting: removing) { folder in
+            Button("Remove Folder", role: .destructive) {
+                library.removeFolder(folder.path)
+            }
+        } message: { folder in
+            Text((folder.songCount == 1 ? "Its song leaves" : "Its \(folder.songCount.formatted()) songs leave")
+                 + " your library. The files stay where they are, and playlists keep their place, so adding the folder back brings them back.")
+        }
+    }
+
+    private var footer: String {
+        if library.musicFolders.isEmpty {
+            return "Add the folder with your music. You can add more than one, from other drives too."
+        }
+        let watched = library.isWatching
+            ? "FlacDeck watches these folders: songs you add, move, rename or delete show up on their own within a few seconds."
+            : "FlacDeck isn't watching the folders. Press Rescan Now after you add or remove songs, or turn watching on."
+        return watched + " A folder on a drive that isn't connected keeps its songs, hidden, and they come back when you connect the drive."
+    }
+
+    private var removingBinding: Binding<Bool> {
+        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
     }
 
     private var watching: Binding<Bool> {
@@ -369,5 +404,127 @@ private struct LibrarySettings: View {
                 library.setWatching(enabled)
             }
         )
+    }
+
+}
+
+/// The output: sample rate, bit depth, volume, and exclusive mode.
+private struct SoundSettings: View {
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Output") {
+                    Text(player.outputName.isEmpty ? "Follows your Mac's output" : player.outputName)
+                        .foregroundStyle(.secondary)
+                }
+                Text("FlacDeck plays through whatever output your Mac uses. It switches the output to each song's sample rate and to the most bits it has (24 or 32), so nothing is resampled or cut down when the output supports the song's rate, and puts both back when you quit. FlacDeck's volume bar is your Mac's volume, so it moves with the volume keys, and FlacDeck sends the music untouched. On outputs whose volume macOS can't set, like some USB DACs, the bar is FlacDeck's own volume: at 100% the music plays untouched, below that FlacDeck turns it down.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("Silence after a rate change", selection: silence) {
+                    ForEach(AppSettings.rateChangeSilenceChoices, id: \.self) { seconds in
+                        Text(Self.silenceLabel(seconds)).tag(seconds)
+                    }
+                }
+                Text("Some DACs need a moment to switch to a new sample rate, and cut the first notes of a song or pop. FlacDeck can play a little silence first, only when the rate changes.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Exclusive mode", isOn: exclusive)
+                Text("While a song plays, FlacDeck has the output to itself: macOS moves other apps and alert sounds to another output, like your Mac's speakers, so they don't mix into the music. The volume keys go with them, so use FlacDeck's volume bar. When you pause, everything goes back. An app where you picked this output by hand can still play through it.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var exclusive: Binding<Bool> {
+        Binding(
+            get: { settings.exclusiveMode },
+            set: { enabled in
+                settings.exclusiveMode = enabled
+                player.setExclusiveMode(enabled)
+            }
+        )
+    }
+
+    private var silence: Binding<Double> {
+        Binding(
+            get: { settings.rateChangeSilence },
+            set: { seconds in
+                settings.rateChangeSilence = seconds
+                player.setRateChangeSilence(seconds)
+            }
+        )
+    }
+
+    private static func silenceLabel(_ seconds: Double) -> String {
+        seconds == 0 ? "Off" : "\(seconds.formatted()) s"
+    }
+}
+
+/// One music folder in Settings: its name, where it is, how many songs, and whether it's there.
+private struct MusicFolderRow: View {
+    let folder: MusicFolder
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: folder.path.hasPrefix("/Volumes/") ? "externaldrive" : "folder")
+                .font(.system(size: 15))
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(folder.name)
+                    .lineLimit(1)
+                Text(folder.path)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if let problem {
+                    Text(problem)
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(Self.songs(folder.songCount))
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Button(action: remove) {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("Remove this folder from FlacDeck")
+        }
+        .opacity(folder.isAvailable ? 1 : 0.75)
+    }
+
+    private var problem: String? {
+        switch folder.state {
+        case .notConnected:
+            "Not connected. Its songs are hidden until it's back."
+        case .noAccess:
+            "macOS isn't letting FlacDeck read it. Turn on FlacDeck's access in System Settings → Privacy & Security → Files & Folders."
+        case .checking, .connected:
+            nil
+        }
+    }
+
+    static func songs(_ count: Int) -> String {
+        count == 1 ? "1 song" : "\(count.formatted()) songs"
     }
 }

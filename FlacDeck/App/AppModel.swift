@@ -181,6 +181,14 @@ final class AppModel {
         }
         #endif
         library.watchEnabled = settings.watchFolder
+        player.isAvailable = { [weak library] track in
+            library?.isAvailable(track) ?? true
+        }
+        library.onDriveEject = { [weak player] volumePath in
+            player?.driveWillEject(volumePath)
+        }
+        player.setExclusiveMode(settings.exclusiveMode)
+        player.setRateChangeSilence(settings.rateChangeSilence)
         await library.start()
         history.attach(library.databaseHandle)
         playlists.attach(library.databaseHandle)

@@ -12,7 +12,9 @@ struct FoldersView: View {
         @Bindable var ui = ui
         NavigationStack(path: $ui.folderPages) {
             Group {
-                if let root = library.root {
+                if library.musicFolders.count == 1, let only = library.musicFolders.first, !only.isAvailable {
+                    FolderUnavailableView(folder: only)
+                } else if let root = library.root {
                     FolderContentView(folder: root, isRoot: true, open: open)
                 } else if library.isLoaded {
                     ContentUnavailableView("No music folder", systemImage: "folder",
@@ -22,8 +24,10 @@ struct FoldersView: View {
                 }
             }
             .navigationDestination(for: String.self) { folderPath in
-                if let folder = library.folder(at: folderPath) {
-                    FolderContentView(folder: folder, isRoot: false, open: open, backTitle: parentName(of: folderPath))
+                if let musicFolder = library.musicFolder(containing: folderPath), !musicFolder.isAvailable {
+                    FolderUnavailableView(folder: musicFolder, backTitle: "Folders")
+                } else if let folder = library.folder(at: folderPath) {
+                    FolderContentView(folder: folder, isRoot: false, open: open, backTitle: library.parentTitle(of: folderPath))
                 } else {
                     ContentUnavailableView("Folder not found", systemImage: "folder.badge.questionmark")
                 }
@@ -48,13 +52,6 @@ struct FoldersView: View {
         ui.folderPages.append(folder.path)
     }
 
-    /// The folder a folder is in, for its Back button: "Folders" for the top ones.
-    private func parentName(of folderPath: String) -> String {
-        let parentPath = (folderPath as NSString).deletingLastPathComponent
-        guard let root = library.root, parentPath != root.path, let parent = library.folder(at: parentPath) else { return "Folders" }
-        return parent.name
-    }
-
     /// Opens the folders down to the playing song's folder.
     private func revealCurrentFolder() {
         guard let track = player.currentTrack else { return }
@@ -68,14 +65,7 @@ struct FoldersView: View {
     }
 
     private func chain(to target: String) -> [String] {
-        guard let root = library.root else { return [] }
-        var chain: [String] = []
-        var folder = target
-        while folder != root.path && folder.count > root.path.count {
-            chain.insert(folder, at: 0)
-            folder = (folder as NSString).deletingLastPathComponent
-        }
-        return chain
+        library.folderChain(to: target)
     }
 }
 
@@ -133,6 +123,7 @@ struct FolderContentView: View {
                                         FolderTile(folder: child)
                                     }
                                     .buttonStyle(.plain)
+                                    .disabled(!library.isAvailable(path: child.path + "/"))
                                     .contextMenu {
                                         folderMenu(child)
                                     }
@@ -148,6 +139,7 @@ struct FolderContentView: View {
                                     FolderRow(folder: child)
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(!library.isAvailable(path: child.path + "/"))
                                 .contextMenu {
                                     folderMenu(child)
                                 }
@@ -201,7 +193,7 @@ struct FolderContentView: View {
         if isRoot, !folder.children.isEmpty {
             parts.append(folder.children.count == 1 ? "1 folder" : "\(folder.children.count) folders")
         }
-        parts.append(folder.totalCount == 1 ? "1 song" : "\(folder.totalCount) songs")
+        parts.append(folder.totalCount == 1 ? "1 song" : "\(folder.totalCount.formatted()) songs")
         return parts.joined(separator: ", ")
     }
 
@@ -252,12 +244,14 @@ struct FolderTile: View {
                     .foregroundStyle(palette.text)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text(folder.totalCount == 1 ? "1 song" : "\(folder.totalCount) songs")
+                Text(FolderUnavailableView.countLine(folder, library: library))
                     .font(.system(size: 12))
                     .foregroundStyle(palette.secondaryText)
             }
         }
+        .opacity(library.isAvailable(path: folder.path + "/") ? 1 : 0.5)
         .contentShape(Rectangle())
+        .help(library.isAvailable(path: folder.path + "/") ? "" : "Connect the drive to see these songs")
     }
 }
 
@@ -314,15 +308,59 @@ struct FolderRow: View {
                 .foregroundStyle(palette.secondaryText.opacity(0.7))
         }
         .frame(height: 46)
+        .opacity(library.isAvailable(path: folder.path + "/") ? 1 : 0.5)
         .contentShape(Rectangle())
     }
 
     private var subtitle: String {
+        if !library.isAvailable(path: folder.path + "/") {
+            return FolderUnavailableView.countLine(folder, library: library)
+        }
         var parts: [String] = []
         if !folder.children.isEmpty {
             parts.append(folder.children.count == 1 ? "1 folder" : "\(folder.children.count) folders")
         }
-        parts.append(folder.totalCount == 1 ? "1 song" : "\(folder.totalCount) songs")
+        parts.append(folder.totalCount == 1 ? "1 song" : "\(folder.totalCount.formatted()) songs")
         return parts.joined(separator: ", ")
+    }
+}
+
+/// A music folder that isn't there right now: a drive that isn't connected, or a folder
+/// macOS won't let FlacDeck read. Its songs are kept and come back when it's there again.
+struct FolderUnavailableView: View {
+    let folder: MusicFolder
+    var backTitle: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let backTitle {
+                BackButton(title: backTitle)
+                    .padding(.horizontal, 40)
+            }
+            ContentUnavailableView {
+                Label(folder.state == .noAccess ? "FlacDeck can't read “\(folder.name)”" : "“\(folder.name)” isn't connected",
+                      systemImage: folder.path.hasPrefix("/Volumes/") ? "externaldrive.badge.xmark" : "folder.badge.questionmark")
+            } description: {
+                Text(description)
+            }
+        }
+        .playerBarInset()
+        .navigationBarBackButtonHidden(true)
+    }
+
+    private var description: String {
+        let songs = folder.songCount == 1 ? "Its song comes" : "Its \(folder.songCount.formatted()) songs come"
+        if folder.state == .noAccess {
+            return "\(songs) back once macOS lets FlacDeck read it: System Settings → Privacy & Security → Files & Folders."
+        }
+        return "\(songs) back on their own when you connect it.\n\(folder.path)"
+    }
+
+    /// "12 songs", or "Not connected" for a music folder that isn't there.
+    static func countLine(_ node: FolderNode, library: LibraryModel) -> String {
+        if let musicFolder = library.musicFolders.first(where: { $0.path == node.path }), !musicFolder.isAvailable {
+            return musicFolder.state == .noAccess ? "Can't be read" : "Not connected"
+        }
+        return node.totalCount == 1 ? "1 song" : "\(node.totalCount.formatted()) songs"
     }
 }

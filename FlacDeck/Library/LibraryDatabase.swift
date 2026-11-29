@@ -83,16 +83,53 @@ nonisolated final class LibraryDatabase: Sendable {
         }
     }
 
-    /// Size and date of every known file, to spot new and changed files without reading tags.
-    func fileStamps() throws -> [String: FileStamp] {
-        try pool.read { db in
+    /// Size and date of every known file in a music folder, to spot new and changed files
+    /// without reading tags.
+    func fileStamps(under folder: String) throws -> [String: FileStamp] {
+        let range = Self.pathRange(under: folder)
+        return try pool.read { db in
             var stamps: [String: FileStamp] = [:]
-            let rows = try Row.fetchCursor(db, sql: "SELECT id, path, fileSize, modifiedAt, addedAt FROM track")
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, path, fileSize, modifiedAt, addedAt FROM track WHERE path >= ? AND path < ?",
+                                           arguments: [range.from, range.to])
             while let row = try rows.next() {
                 let path: String = row["path"]
                 stamps[path] = FileStamp(id: row["id"], size: row["fileSize"], modifiedAt: row["modifiedAt"], addedAt: row["addedAt"])
             }
             return stamps
+        }
+    }
+
+    /// Every path inside `folder` sorts between these two: "folder/" and "folder0" ('0' comes
+    /// right after '/'). SQLite compares text byte by byte, so this finds them with the path index.
+    static func pathRange(under folder: String) -> (from: String, to: String) {
+        let base = folder == "/" ? "" : folder
+        return (base + "/", base + "0")
+    }
+
+    /// Removes the songs of a music folder that was taken out of the library.
+    @discardableResult
+    func deleteTracks(under folder: String) throws -> Int {
+        let range = Self.pathRange(under: folder)
+        return try pool.write { db in
+            try db.execute(sql: "DELETE FROM track WHERE path >= ? AND path < ?", arguments: [range.from, range.to])
+            return db.changesCount
+        }
+    }
+
+    /// Songs that aren't in any of `folders`, like the songs of a folder removed while
+    /// FlacDeck was closed.
+    func trackIDs(outside folders: [String]) throws -> [Int64] {
+        let prefixes = folders.map { $0 == "/" ? "/" : $0 + "/" }
+        return try pool.read { db in
+            var ids: [Int64] = []
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, path FROM track")
+            while let row = try rows.next() {
+                let path: String = row["path"]
+                if !prefixes.contains(where: { path.hasPrefix($0) }) {
+                    ids.append(row["id"])
+                }
+            }
+            return ids
         }
     }
 
@@ -112,7 +149,10 @@ nonisolated final class LibraryDatabase: Sendable {
     func deleteTracks(ids: [Int64]) throws {
         guard !ids.isEmpty else { return }
         try pool.write { db in
-            _ = try Track.deleteAll(db, keys: ids)
+            // In parts, so a big removal stays under SQLite's limit of values per statement.
+            for start in stride(from: 0, to: ids.count, by: 500) {
+                _ = try Track.deleteAll(db, keys: Array(ids[start..<min(start + 500, ids.count)]))
+            }
         }
     }
 }

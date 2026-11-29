@@ -10,8 +10,9 @@ import Sparkle
 /// once a day.
 @Observable
 final class Updates {
+    /// A debug build on test data doesn't start Sparkle, which keeps its state in the real settings.
     @ObservationIgnored private let controller = SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        startingUpdater: !AppPaths.usesTestData, updaterDelegate: nil, userDriverDelegate: nil)
     @ObservationIgnored private var watches: Set<AnyCancellable> = []
 
     /// False while a check or an update is already going, so the menu item waits.

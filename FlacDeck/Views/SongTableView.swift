@@ -382,7 +382,8 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         let y = min((now - testStart) * 2_400, maxY)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
-        if y >= maxY {
+        // A big library would take minutes to get to the end: 10 seconds is enough to measure.
+        if y >= maxY || now - testStart >= 10 {
             link.invalidate()
             displayLink = nil
             let seconds = now - testStart

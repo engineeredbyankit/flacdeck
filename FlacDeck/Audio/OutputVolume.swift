@@ -30,19 +30,19 @@ final class OutputVolume {
         let block: AudioObjectPropertyListenerBlock = { @Sendable [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.follow(CoreAudioHAL.defaultOutputDevice())
+                self.followMacOutput()
                 self.onChange?()
             }
         }
         if AudioObjectAddPropertyListenerBlock(CoreAudioHAL.systemObject, &address, .main, block) == noErr {
             outputBlock = block
         }
-        follow(CoreAudioHAL.defaultOutputDevice())
+        followMacOutput()
     }
 
     /// The output's volume, 0 to 1, or nil when macOS can't change it.
     var level: Double? {
-        guard Self.isSettable(device, Self.volumeAddress) else { return nil }
+        guard canSet(Self.volumeAddress) else { return nil }
         var address = Self.volumeAddress
         var value: Float32 = 0
         var size = UInt32(MemoryLayout<Float32>.size)
@@ -60,7 +60,7 @@ final class OutputVolume {
 
     /// Sets the output's volume. Turning it up from mute unmutes it, as the keys do.
     func setLevel(_ newLevel: Double) {
-        guard Self.isSettable(device, Self.volumeAddress) else { return }
+        guard canSet(Self.volumeAddress) else { return }
         var address = Self.volumeAddress
         var value = Float32(min(max(newLevel, 0), 1))
         lastSet = (Double(value), Date())
@@ -73,13 +73,19 @@ final class OutputVolume {
     /// Mutes or unmutes the output, like the mute key. False when it has no mute.
     @discardableResult
     func setMuted(_ muted: Bool) -> Bool {
-        guard Self.isSettable(device, Self.muteAddress) else { return false }
+        guard canSet(Self.muteAddress) else { return false }
         var address = Self.muteAddress
         var value: UInt32 = muted ? 1 : 0
         return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
     }
 
     #if DEBUG
+    /// Debug command `fixedvolume on`: acts as if the output had no volume macOS can set, so
+    /// FlacDeck's own volume can be tried on a DAC that has one. Nothing is written to the device.
+    var actsFixedForDebug = false {
+        didSet { onChange?() }
+    }
+
     /// Debug commands `macvolume` and `macmute`: changes the output the way the volume and
     /// mute keys would, so FlacDeck sees a change it didn't make.
     func changeFromOutsideForDebug(level: Double? = nil, muted: Bool? = nil) {
@@ -100,6 +106,15 @@ final class OutputVolume {
     func isEcho(of level: Double) -> Bool {
         guard let lastSet, Date().timeIntervalSince(lastSet.at) < 0.5 else { return false }
         return abs(lastSet.level - level) < 0.02
+    }
+
+    /// Follows the Mac's output. While FlacDeck has its output to itself (exclusive mode),
+    /// macOS points the Mac's output at another device; the bar stays with the music.
+    func followMacOutput() {
+        if device != 0, CoreAudioHAL.hogModeOwner(of: device) == getpid() {
+            return
+        }
+        follow(CoreAudioHAL.defaultOutputDevice())
     }
 
     private func follow(_ newDevice: AudioDeviceID) {
@@ -125,6 +140,15 @@ final class OutputVolume {
         }
         DebugLog.log("Volume: following \(CoreAudioHAL.name(of: newDevice))"
             + (level.map { String(format: ", at %.2f", $0) } ?? ", which has no volume macOS can set"))
+    }
+
+    private func canSet(_ address: AudioObjectPropertyAddress) -> Bool {
+        #if DEBUG
+        if actsFixedForDebug {
+            return false
+        }
+        #endif
+        return Self.isSettable(device, address)
     }
 
     private static func isSettable(_ device: AudioDeviceID, _ address: AudioObjectPropertyAddress) -> Bool {

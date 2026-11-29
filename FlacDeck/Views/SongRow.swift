@@ -8,11 +8,14 @@ struct SongRow: View {
     var showsAlbum = false
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
+    @Environment(LibraryModel.self) private var library
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         let isCurrent = player.currentTrack?.path == track.path
+        // A song on a drive that isn't connected (in a playlist or the queue) shows greyed out.
+        let isAvailable = library.isAvailable(track)
         HStack(spacing: 12) {
             ZStack(alignment: .trailing) {
                 if isCurrent {
@@ -43,6 +46,12 @@ struct SongRow: View {
 
             Spacer(minLength: 8)
 
+            if !isAvailable {
+                Image(systemName: "externaldrive.badge.xmark")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondaryText)
+                    .help("On a drive that isn't connected")
+            }
             FormatChip(text: track.formatSummary, small: true)
             Text(Format.time(track.duration))
                 .font(.system(size: 12))
@@ -51,6 +60,7 @@ struct SongRow: View {
                 .frame(width: 44, alignment: .trailing)
         }
         .padding(.vertical, 3)
+        .opacity(isAvailable ? 1 : 0.45)
         .contentShape(Rectangle())
     }
 }
@@ -65,12 +75,15 @@ struct SongMenu: View {
 
     var body: some View {
         if let first = tracks.first {
+            let anyAvailable = tracks.contains(where: library.isAvailable)
             Button("Play Next") {
                 player.playNext(tracks)
             }
+            .disabled(!anyAvailable)
             Button("Add to Queue") {
                 player.addToQueue(tracks)
             }
+            .disabled(!anyAvailable)
             Menu("Add to Playlist") {
                 ForEach(playlists.playlists) { playlist in
                     Button(playlist.name) {
@@ -111,8 +124,9 @@ struct SongMenu: View {
             }
             Divider()
             Button("Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting(tracks.map(\.url))
+                NSWorkspace.shared.activateFileViewerSelecting(tracks.filter(library.isAvailable).map(\.url))
             }
+            .disabled(!anyAvailable)
             Button("Copy File Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(tracks.map(\.path).joined(separator: "\n"), forType: .string)

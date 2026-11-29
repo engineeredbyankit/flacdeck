@@ -189,7 +189,7 @@ struct ArtistDetailView: View {
 
     /// "12 songs, 3 albums"
     static func counts(_ artist: Artist) -> String {
-        let songs = artist.trackIDs.count == 1 ? "1 song" : "\(artist.trackIDs.count) songs"
+        let songs = artist.trackIDs.count == 1 ? "1 song" : "\(artist.trackIDs.count.formatted()) songs"
         switch artist.albumIDs.count {
         case 0: return songs
         case 1: return songs + ", 1 album"

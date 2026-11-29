@@ -39,7 +39,15 @@ final class PlayerController {
     private(set) var outputName = ""
     private(set) var outputSampleRate: Double = 0
     private(set) var streamSampleRate: Double = 0
+    /// Bits the output keeps (16, 24, 32), 0 when unknown.
+    private(set) var outputBits = 0
+    /// FlacDeck has the output to itself right now (exclusive mode).
+    private(set) var isExclusive = false
+    /// Another app playing through the same output right now, if any.
+    private(set) var sharedWith: String?
     private(set) var rateNote: String?
+    /// False for songs on a drive that isn't connected (set by AppModel from the library).
+    @ObservationIgnored var isAvailable: (Track) -> Bool = { _ in true }
     /// A short notice for the player bar, like "Paused because the output changed".
     var notice: String?
     /// Where the queue came from (a folder, a playlist, All Songs).
@@ -62,13 +70,18 @@ final class PlayerController {
             if usesOutputVolume {
                 outputVolume.setLevel(volume)
             } else {
-                UserDefaults.standard.set(volume, forKey: "volume")
+                AppDefaults.store.set(volume, forKey: "volume")
             }
             applyVolume()
         }
     }
     /// True while the volume bar is the Mac's own volume for its current output.
     private(set) var usesOutputVolume = false
+    /// FlacDeck's volume leaves the samples untouched: the Mac's volume is in charge, or
+    /// FlacDeck's own is at the top of the bar (counted as exactly 100%).
+    var volumeLeavesMusicUntouched: Bool {
+        usesOutputVolume || volume >= 0.999
+    }
     /// The sleep timer's End of Song: pause when the playing song ends, ready to play the next.
     var pauseAfterCurrentSong = false {
         didSet {
@@ -137,14 +150,14 @@ final class PlayerController {
     }
 
     private static var savedVolume: Double {
-        let stored = UserDefaults.standard.object(forKey: "volume") as? Double ?? 1
+        let stored = AppDefaults.store.object(forKey: "volume") as? Double ?? 1
         return min(max(stored, 0), 1)
     }
 
     private func applyVolume() {
-        // With the Mac's own volume in charge FlacDeck sends the music untouched, all but the
-        // sleep timer's fade.
-        let own = usesOutputVolume ? 1 : volume * volume
+        // With the Mac's own volume in charge, or FlacDeck's own at the top of the bar, FlacDeck
+        // sends the music untouched, all but the sleep timer's fade.
+        let own = volumeLeavesMusicUntouched ? 1 : volume * volume
         engine.setVolume(Float(own * min(max(sleepFade, 0), 1)))
     }
 
@@ -216,7 +229,29 @@ final class PlayerController {
     /// first and the rest is shuffled. A nil `index` starts at a random song.
     func play(_ tracks: [Track], startAt index: Int? = 0, shuffled: Bool? = nil, context: PlayContext? = nil) {
         guard !tracks.isEmpty else { return }
-        let newEntries = tracks.map(QueueEntry.init(track:))
+        // Songs on a drive that isn't connected are left out of the queue. It starts at the
+        // first song from `index` on that can play.
+        var list = tracks
+        var index = index
+        if tracks.contains(where: { !isAvailable($0) }) {
+            list = []
+            var newIndex: Int?
+            for (position, track) in tracks.enumerated() where isAvailable(track) {
+                if let start = index, newIndex == nil, position >= start {
+                    newIndex = list.count
+                }
+                list.append(track)
+            }
+            guard !list.isEmpty else {
+                notice = tracks.count == 1 ? Self.notConnectedNotice(tracks[0]) : "These songs are on a drive that isn't connected"
+                return
+            }
+            if index != nil {
+                index = newIndex ?? 0
+            }
+        }
+        let leftOut = list.count < tracks.count
+        let newEntries = list.map(QueueEntry.init(track:))
         self.context = context
         addedIDs.removeAll()
         originalOrder = newEntries
@@ -234,12 +269,19 @@ final class PlayerController {
         }
         syncSource()
         begin(first, at: 0)
+        if leftOut {
+            notice = "Songs on a drive that isn't connected were left out"
+        }
     }
 
     /// Play or double-click on a list: one song chosen plays the whole list from it; several
     /// chosen play just those, in the list's order.
     func play(_ list: [Track], chosen: (Track) -> Bool, shuffled: Bool? = nil, context: PlayContext?) {
         let picked = list.filter(chosen)
+        if picked.count == 1, let only = picked.first, !isAvailable(only) {
+            notice = Self.notConnectedNotice(only)
+            return
+        }
         if picked.count > 1 {
             play(picked, startAt: 0, shuffled: shuffled, context: context)
         } else if let index = list.firstIndex(where: chosen) {
@@ -254,6 +296,7 @@ final class PlayerController {
 
     /// Puts songs right after the playing one, ahead of anything added before.
     func playNext(_ tracks: [Track]) {
+        let tracks = playable(tracks)
         guard !tracks.isEmpty else { return }
         guard let index = currentIndex else {
             play(tracks, startAt: 0, shuffled: false)
@@ -274,6 +317,7 @@ final class PlayerController {
     /// rest of what's playing (a playlist, an album), so they come up next in the order
     /// they were added.
     func addToQueue(_ tracks: [Track]) {
+        let tracks = playable(tracks)
         guard !tracks.isEmpty else { return }
         guard let index = currentIndex else {
             play(tracks, startAt: 0, shuffled: false)
@@ -288,6 +332,34 @@ final class PlayerController {
         }
         addedIDs.formUnion(added.map(\.id))
         queueEdited()
+    }
+
+    /// The songs that can play; a notice when some can't.
+    private func playable(_ tracks: [Track]) -> [Track] {
+        let available = tracks.filter(isAvailable)
+        if available.count < tracks.count {
+            notice = tracks.count == 1 ? Self.notConnectedNotice(tracks[0]) : "Songs on a drive that isn't connected were left out"
+        }
+        return available
+    }
+
+    private static func notConnectedNotice(_ track: Track) -> String {
+        "“\(track.title)” is on a drive that isn't connected"
+    }
+
+    /// The song's file is there to play.
+    private func canPlay(_ track: Track) -> Bool {
+        isAvailable(track) && FileManager.default.fileExists(atPath: track.path)
+    }
+
+    /// The next entry after `index` that can play, without going around.
+    private func playableIndex(after index: Int) -> Int? {
+        entries.indices.dropFirst(index + 1).first { canPlay(entries[$0].track) }
+    }
+
+    /// The entry before `index` that can play, without going around.
+    private func playableIndex(before index: Int) -> Int? {
+        entries.indices.prefix(index).last { canPlay(entries[$0].track) }
     }
 
     /// The place right after the songs you added that follow `index` in `list`.
@@ -432,10 +504,10 @@ final class PlayerController {
 
     func next() {
         guard let index = currentIndex else { return }
-        if index + 1 < entries.count {
-            begin(entries[index + 1], at: 0)
-        } else if repeatMode == .all, let first = entries.first {
-            begin(first, at: 0)
+        if let following = playableIndex(after: index) {
+            begin(entries[following], at: 0)
+        } else if repeatMode == .all, let first = playableIndex(after: -1) {
+            begin(entries[first], at: 0)
         } else {
             // End of the queue: stop, ready to play the last song again.
             engine.stop()
@@ -449,10 +521,10 @@ final class PlayerController {
         guard let index = currentIndex else { return }
         if position > 3 {
             seek(to: 0)
-        } else if index > 0 {
-            begin(entries[index - 1], at: 0)
-        } else if repeatMode == .all, let last = entries.last, entries.count > 1 {
-            begin(last, at: 0)
+        } else if let earlier = playableIndex(before: index) {
+            begin(entries[earlier], at: 0)
+        } else if repeatMode == .all, entries.count > 1, let last = playableIndex(before: entries.count), last != index {
+            begin(entries[last], at: 0)
         } else {
             seek(to: 0)
         }
@@ -552,12 +624,18 @@ final class PlayerController {
             refreshNowPlaying()
             saveState(force: true)
         case .failed(let entryID, let message):
-            let name = entries.first(where: { $0.id == entryID })?.track.title ?? "a song"
-            notice = "Couldn't play “\(name)”: \(message)"
+            let track = entries.first(where: { $0.id == entryID })?.track
+            let name = track?.title ?? "a song"
+            if let track, !FileManager.default.fileExists(atPath: track.path) {
+                // A drive unplugged or a file moved: say so plainly.
+                notice = isAvailable(track) ? "Couldn't find “\(name)”. It was moved or deleted" : Self.notConnectedNotice(track)
+            } else {
+                notice = "Couldn't play “\(name)”: \(message)"
+            }
             if entryID == currentEntryID, isPlaying,
                let index = entries.firstIndex(where: { $0.id == entryID }) {
-                if index + 1 < entries.count {
-                    begin(entries[index + 1], at: 0)
+                if let following = playableIndex(after: index) {
+                    begin(entries[following], at: 0)
                 } else {
                     isPlaying = false
                     refreshNowPlaying()
@@ -588,6 +666,16 @@ final class PlayerController {
         if outputSampleRate != status.deviceSampleRate { outputSampleRate = status.deviceSampleRate }
         if streamSampleRate != status.streamSampleRate { streamSampleRate = status.streamSampleRate }
         if rateNote != status.rateNote { rateNote = status.rateNote }
+        if outputBits != status.outputBits { outputBits = status.outputBits }
+        if isExclusive != status.isExclusive {
+            isExclusive = status.isExclusive
+            if !isExclusive {
+                // The output is shared again: the bar follows the Mac's output once more.
+                outputVolume.followMacOutput()
+                outputVolumeChanged()
+            }
+        }
+        if sharedWith != status.sharedWith { sharedWith = status.sharedWith }
         if isPlaying {
             saveState()
         }
@@ -724,6 +812,31 @@ final class PlayerController {
         syncSource()
         refreshNowPlaying()
         DebugLog.log("Restored queue of \(entries.count), at \(currentTrack?.title ?? "?") \(Format.time(position))")
+    }
+
+    /// A drive is about to be ejected. If the song is on it, FlacDeck closes it and shows it
+    /// paused, so the eject goes through; Play picks it up again once the drive is back.
+    func driveWillEject(_ volumePath: String) {
+        let prefix = volumePath == "/" ? "/" : volumePath + "/"
+        guard engine.releaseFiles(under: prefix) else { return }
+        let wasPlaying = isPlaying
+        isPlaying = false
+        resumePosition = position
+        if wasPlaying {
+            notice = "Paused because the drive with this song was ejected"
+        }
+        refreshNowPlaying()
+        saveState(force: true)
+    }
+
+    /// Settings → Sound → Exclusive mode.
+    func setExclusiveMode(_ enabled: Bool) {
+        engine.setExclusiveMode(enabled)
+    }
+
+    /// Settings → Sound → Silence after a rate change.
+    func setRateChangeSilence(_ seconds: Double) {
+        engine.setRateChangeSilence(seconds)
     }
 
     /// Called when the app quits.
