@@ -151,9 +151,9 @@ struct GlassSidebar: View {
                     }
                 }
                 .padding(.horizontal, 8)
-                // The fade's height, so the last playlist can be scrolled clear of it.
-                .padding(.bottom, Self.fade)
             }
+            // The fade's height, so the last playlist scrolls clear of it.
+            .safeAreaPadding(.bottom, Self.fade)
             .scrollIndicators(.never)
             .mask {
                 VStack(spacing: 0) {
@@ -351,12 +351,12 @@ private struct GlassSettingsBar: View {
             .padding(.horizontal, 9)
             .frame(height: 40)
             .background {
-                shape.fill(LinearGradient(colors: isDark ? [.white.opacity(0.19), .white.opacity(0.11)] : [.white.opacity(0.85), .white.opacity(0.55)],
+                shape.fill(LinearGradient(colors: isDark ? [.white.opacity(0.19), .white.opacity(0.11)] : [.black.opacity(0.035), .black.opacity(0.065)],
                                           startPoint: .top, endPoint: .bottom))
                 shape.fill(.white.opacity(hovering ? (isDark ? 0.06 : 0.3) : 0))
             }
             .overlay {
-                shape.strokeBorder(LinearGradient(colors: isDark ? [.white.opacity(0.36), .white.opacity(0.10)] : [.white, .black.opacity(0.10)],
+                shape.strokeBorder(LinearGradient(colors: isDark ? [.white.opacity(0.36), .white.opacity(0.10)] : [.black.opacity(0.06), .black.opacity(0.12)],
                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
             }
             .contentShape(shape)

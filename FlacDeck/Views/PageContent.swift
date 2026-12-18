@@ -100,7 +100,6 @@ private struct PageFrame: ViewModifier {
                         .padding(.horizontal, 20)
                         .padding(.bottom, 16)
                 }
-                .softTopEdge()
                 .hidesToolbarTitle()
                 .mainToolbar()
         } else {
@@ -112,16 +111,6 @@ private struct PageFrame: ViewModifier {
 }
 
 extension View {
-    /// Content scrolls out under the toolbar softly, without a bar or a line over it.
-    @ViewBuilder
-    fileprivate func softTopEdge() -> some View {
-        if #available(macOS 26, *) {
-            scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            self
-        }
-    }
-
     /// The look's free space left and right of a page.
     func pageEdges() -> some View {
         modifier(PageEdges())

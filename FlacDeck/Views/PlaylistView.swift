@@ -54,6 +54,7 @@ struct PlaylistView: View {
                 .onDeleteCommand {
                     remove(selection, rows: rows)
                 }
+                .fadesUnderToolbar()
                 .playerBarInset()
                 .navigationTitle(playlist.name)
             } else {

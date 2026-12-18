@@ -50,6 +50,7 @@ struct GlassHome: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .clearScrollBackground()
+        .fadesUnderToolbar()
         .playerBarInset()
         .navigationTitle("Home")
         .task(id: library.tracksVersion) {

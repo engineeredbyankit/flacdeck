@@ -280,7 +280,7 @@ struct GlassBackground: View {
     var body: some View {
         let isDark = scheme == .dark
         let wash: Color = isDark ? .black : .white
-        let top = isDark ? (isSong ? 0.80 : 0.60) : (isSong ? 0.72 : 0.42)
+        let top = isDark ? (isSong ? 0.80 : 0.52) : (isSong ? 0.72 : 0.42)
         let rest = isDark ? 0.955 : 0.86
         ZStack {
             VisualEffect()

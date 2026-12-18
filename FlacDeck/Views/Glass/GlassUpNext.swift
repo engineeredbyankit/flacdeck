@@ -44,7 +44,7 @@ struct GlassUpNext: View {
         .padding(.top, 16)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: upcoming.isEmpty ? nil : min(maxHeight, 190 + CGFloat(upcoming.count - 1) * 54))
+        .frame(height: upcoming.isEmpty ? nil : min(maxHeight, 182 + CGFloat(upcoming.count - 1) * 54))
         .silverCard(cornerRadius: 20)
     }
 

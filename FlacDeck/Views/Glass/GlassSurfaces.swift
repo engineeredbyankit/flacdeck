@@ -38,7 +38,11 @@ private struct GlassSurface: ViewModifier {
     @ViewBuilder
     private func glass(_ content: Content) -> some View {
         if #available(macOS 26, *) {
-            content.glassEffect(.regular.tint(tint), in: .rect(cornerRadius: cornerRadius))
+            // The color is a sheet on the glass, not the glass's own tint: that one turns grey in light
+            // mode and disappears while another app is in front.
+            content
+                .background(tint, in: .rect(cornerRadius: cornerRadius))
+                .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
         } else {
             plain(content)
         }
@@ -46,11 +50,12 @@ private struct GlassSurface: ViewModifier {
 
     /// Keeps the glass calm over bright covers scrolling under it, so its text always reads.
     private var tint: Color {
-        let base = scheme == .dark ? Color(hex: 0x262A33) : Color(hex: 0xF4F5F8)
+        let isDark = scheme == .dark
+        let base = isDark ? Color(hex: 0x2A2E37) : .white
         guard settings.glassColor == .song, let song = theme.coverColor(for: scheme) else {
-            return base.opacity(scheme == .dark ? 0.55 : 0.45)
+            return base.opacity(isDark ? 0.52 : 0.62)
         }
-        return base.mix(with: song, amount: scheme == .dark ? 0.30 : 0.16).opacity(scheme == .dark ? 0.60 : 0.50)
+        return base.mix(with: song, amount: isDark ? 0.28 : 0.14).opacity(isDark ? 0.52 : 0.62)
     }
 
     private func plain(_ content: Content) -> some View {
@@ -89,6 +94,40 @@ extension Color {
             return mix(with: other, by: amount)
         }
         return Color(nsColor: NSColor(self).blended(withFraction: amount, of: NSColor(other)) ?? NSColor(self))
+    }
+}
+
+extension View {
+    /// Liquid Glass: a page that scrolls as a whole fades out under the toolbar. The system draws a
+    /// lighter strip with a line there, which cuts the window's color in two.
+    func fadesUnderToolbar() -> some View {
+        modifier(ToolbarFade())
+    }
+}
+
+private struct ToolbarFade: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *), settings.isGlass {
+            content
+                .scrollEdgeEffectHidden(true, for: .top)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .mask {
+                    GeometryReader { geometry in
+                        let toolbar = geometry.safeAreaInsets.top
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: UnitPoint(x: 0.5, y: 0.25), endPoint: .bottom)
+                                .frame(height: toolbar)
+                            Color.black
+                        }
+                        .ignoresSafeArea()
+                    }
+                }
+        } else {
+            content
+        }
     }
 }
 
