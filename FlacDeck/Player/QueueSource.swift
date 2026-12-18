@@ -33,7 +33,13 @@ nonisolated struct QueueEntry: Identifiable, Hashable, Sendable {
     }
 
     var playbackItem: PlaybackItem {
-        PlaybackItem(entryID: id, url: track.url, name: track.title, bitDepth: track.bitDepth)
+        PlaybackItem(entryID: id, url: track.url, name: track.title, bitDepth: track.bitDepth, cue: track.cuePart, place: place,
+                     scanned: ScannedGains.shared.gain(for: track))
+    }
+
+    private var place: AlbumPlace? {
+        guard let album = track.albumInFolder, let number = track.trackNumber else { return nil }
+        return AlbumPlace(album: album, disc: track.discNumber ?? 1, track: number)
     }
 }
 
@@ -73,6 +79,6 @@ nonisolated final class QueueSource: PlaybackItemProvider, @unchecked Sendable {
         if repeatsOne {
             return candidates.first?.playbackItem
         }
-        return candidates.first { FileManager.default.fileExists(atPath: $0.track.path) }?.playbackItem
+        return candidates.first { FileManager.default.fileExists(atPath: $0.track.filePath) }?.playbackItem
     }
 }

@@ -12,15 +12,26 @@ struct PlayerBar: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         HStack(spacing: 14) {
-            currentSong(palette)
+            HStack(spacing: 4) {
+                currentSong(palette)
+                HeartButton(track: player.currentTrack, size: 13)
+            }
             VStack(spacing: 5) {
                 controls(palette)
                 progress(palette)
             }
             .frame(maxWidth: .infinity)
-            status
-            VolumeBar(knob: 11)
-                .frame(width: 112)
+            // Always as wide, also with nothing in it, so the buttons stay where they are when a
+            // message comes or goes or the next song has another format.
+            ZStack(alignment: .trailing) {
+                status
+            }
+            .frame(width: 104, alignment: .trailing)
+            HStack(spacing: 6) {
+                OutputMenu()
+                VolumeBar(knob: 11)
+                    .frame(width: 104)
+            }
         }
         .padding(.leading, 10)
         .padding(.trailing, 18)
@@ -60,7 +71,7 @@ struct PlayerBar: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(player.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(palette.secondaryText))
+                    .foregroundStyle(player.shuffle ? palette.on : palette.secondaryText)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
@@ -98,7 +109,7 @@ struct PlayerBar: View {
             } label: {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(player.repeatMode == .off ? AnyShapeStyle(palette.secondaryText) : AnyShapeStyle(.tint))
+                    .foregroundStyle(player.repeatMode == .off ? palette.secondaryText : palette.on)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
@@ -129,8 +140,9 @@ struct PlayerBar: View {
             Text(notice)
                 .font(.caption)
                 .foregroundStyle(.orange)
-                .lineLimit(2)
-                .frame(maxWidth: 180, alignment: .trailing)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(4)
+                .help(notice)
         } else if let track = player.currentTrack {
             PlayingFormatChip(track: track, small: true)
         }
@@ -138,8 +150,8 @@ struct PlayerBar: View {
 }
 
 extension View {
-    /// The player bar floating at the bottom of a page. Pages show their own big title, so
-    /// the toolbar doesn't repeat it.
+    /// The player bar floating at the bottom of a page, and the window's toolbar buttons at
+    /// its top. Pages show their own big title, so the toolbar doesn't repeat it.
     func playerBarInset() -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             PlayerBar()
@@ -148,6 +160,7 @@ extension View {
                 .padding(.bottom, 16)
         }
         .hidesToolbarTitle()
+        .mainToolbar()
     }
 }
 

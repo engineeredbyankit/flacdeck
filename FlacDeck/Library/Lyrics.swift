@@ -183,6 +183,8 @@ nonisolated enum LyricsSource {
 
     /// "Song.lrc" (or "Song.txt") in the same folder as "Song.flac".
     static func sidecar(for track: Track) -> Lyrics? {
+        // Next to an album in one file it would be the whole album's.
+        guard track.cueStart == nil else { return nil }
         let base = track.url.deletingPathExtension()
         for ext in ["lrc", "LRC", "txt"] {
             let url = base.appendingPathExtension(ext)
@@ -198,6 +200,8 @@ nonisolated enum LyricsSource {
         let text: String?
         if track.codec == "FLAC" {
             text = (try? FLACMetadata.read(from: track.url, includePictures: false))?.lyrics
+        } else if ExtraFormats.contains(track.url) {
+            text = ExtraTags.read(from: track.url, includePictures: false)?.lyrics
         } else {
             text = await AVTagReader.lyrics(url: track.url)
         }

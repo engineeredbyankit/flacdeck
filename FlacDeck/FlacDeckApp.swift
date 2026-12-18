@@ -44,6 +44,8 @@ struct FlacDeckApp: App {
         .windowResizability(.contentSize)
         .windowLevel(.floating)
         .defaultPosition(.topTrailing)
+        // The Window menu has its own Mini Player item, with the shortcut (PlaybackCommands).
+        .commandsRemoved()
         .defaultLaunchBehavior(.suppressed)
         .handlesExternalEvents(matching: [])
 
@@ -79,6 +81,7 @@ struct FlacDeckAppMacOS14: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.topTrailing)
+        .commandsRemoved()
         .handlesExternalEvents(matching: [])
 
         Settings {
@@ -121,6 +124,11 @@ enum MainWindow {
     }
 
     #if DEBUG
+    /// Debug command `window mini`: opens the mini player, as the toolbar button does.
+    static func openMiniForDebug() {
+        openWindow?(id: "mini")
+    }
+
     /// Debug command `window close`.
     static func closeForDebug() {
         for window in windows.allObjects where window.isVisible || window.isMiniaturized {
@@ -155,6 +163,7 @@ extension View {
             .environment(app.theme)
             .environment(app.history)
             .environment(app.playlists)
+            .environment(app.favorites)
             .environment(app.lyrics)
             .environment(app.sleepTimer)
             .environment(app.updates)

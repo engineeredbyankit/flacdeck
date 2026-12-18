@@ -28,15 +28,34 @@ nonisolated struct Track: Codable, Hashable, Identifiable, Sendable {
     var hasEmbeddedLyrics: Bool
     var hasArtwork: Bool
     var addedAt: Double
+    /// A song of a CUE sheet: the part of the file it is, in seconds (no end: to the end of the
+    /// file), and the sheet. Its `path` is then "Album.flac#cue03" (CueFiles.songPath).
+    var cueStart: Double?
+    var cueEnd: Double?
+    var cueFile: String?
 
     var id: Int64 { rowID ?? 0 }
-    var url: URL { URL(fileURLWithPath: path) }
+    /// The audio file: the path, but for a song of a CUE sheet, whose path has its number added.
+    var filePath: String { cueStart == nil ? path : CueFiles.filePath(path) }
+    var url: URL { URL(fileURLWithPath: filePath) }
+    /// The album it's on, nil without one. With its folder, since two albums can have the same
+    /// name, and with the folder above for an album whose discs have a folder each.
+    var albumInFolder: String? {
+        guard !album.isEmpty else { return nil }
+        let folder = url.deletingLastPathComponent()
+        let home = discNumber ?? 1 > 1 || discTotal ?? 1 > 1 ? folder.deletingLastPathComponent() : folder
+        return "\(album)\n\(home.path(percentEncoded: false))"
+    }
+    var cuePart: CuePart? {
+        cueStart.map { CuePart(number: trackNumber ?? 0, start: $0, end: cueEnd, sheet: cueFile ?? filePath) }
+    }
 
     enum CodingKeys: String, CodingKey {
         case rowID = "id"
         case path, folder, fileName, fileSize, modifiedAt, title, artist, album, albumArtist, genre, year
         case trackNumber, trackTotal, discNumber, discTotal, duration, sampleRate, bitDepth, channels
         case codec, bitrate, hasEmbeddedLyrics, hasArtwork, addedAt
+        case cueStart, cueEnd, cueFile
     }
 }
 
@@ -49,6 +68,10 @@ nonisolated extension Track: FetchableRecord, MutablePersistableRecord {
 }
 
 nonisolated extension Track {
+    /// False for a song opened from Finder that isn't in a music folder: it plays, but it has
+    /// no row in the library (its id is below zero), so no playlists, favorites or history.
+    var isInLibrary: Bool { (rowID ?? 0) > 0 }
+
     var displayArtist: String {
         if !artist.isEmpty { return artist }
         if !albumArtist.isEmpty { return albumArtist }
@@ -59,8 +82,9 @@ nonisolated extension Track {
         album.isEmpty ? "Unknown Album" : album
     }
 
-    /// "FLAC 24/96", "ALAC 16/44.1", "MP3 320k"
+    /// "FLAC 24/96", "ALAC 16/44.1", "MP3 320k", "DSD64"
     var formatSummary: String {
+        if codec.hasPrefix("DSD") { return codec }
         if bitDepth > 0 && sampleRate > 0 {
             return "\(codec) \(bitDepth)/\(Format.shortRate(sampleRate))"
         }

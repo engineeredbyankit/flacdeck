@@ -121,6 +121,79 @@ final class AppSettings {
     }
     static let rateChangeSilenceChoices: [Double] = [0, 0.25, 0.5, 1, 2]
 
+    /// Settings → Playback → Crossfade, in seconds. 0 is off, the default.
+    var crossfade: Double {
+        didSet { defaults.set(crossfade, forKey: Keys.crossfade) }
+    }
+    static let crossfadeChoices: [Double] = [0, 2, 4, 6, 8, 10, 12]
+
+    /// Settings → Equalizer. Off by default.
+    var equalizer: EqualizerSettings {
+        didSet {
+            defaults.set(equalizer.isOn, forKey: Keys.equalizerOn)
+            defaults.set(equalizer.bands, forKey: Keys.equalizerBands)
+            defaults.set(equalizer.bass, forKey: Keys.equalizerBass)
+            defaults.set(equalizer.treble, forKey: Keys.equalizerTreble)
+        }
+    }
+
+    /// The equalizer settings saved as presets, in the order they were made.
+    var equalizerPresets: [EqualizerPreset] {
+        didSet { defaults.set(try? JSONEncoder().encode(equalizerPresets), forKey: Keys.equalizerPresets) }
+    }
+
+    /// Adds what's in the files to your presets. Returns a line about how it went, and the
+    /// preset when it was a single one.
+    func importEqualizerPresets(from urls: [URL]) -> (note: String, only: EqualizerPreset?) {
+        var added: [EqualizerPreset] = []
+        var unread: [String] = []
+        var refused: [String] = []
+        var furthest = 0.0
+        for url in urls {
+            let result = EqualizerImport.read(url)
+            if result.found.isEmpty, result.refused.isEmpty { unread.append("“\(url.lastPathComponent)”") }
+            refused += result.refused.map { "“\($0.name)” wasn't imported: it \($0.reason)." }
+            for item in result.found {
+                var preset = item.preset
+                furthest = max(furthest, item.error)
+                // The same one again isn't added twice. A different one with the same name gets a number.
+                let base = preset.name
+                var number = 2
+                while let other = equalizerPresets.first(where: { $0.name == preset.name }), other != preset {
+                    preset.name = "\(base) \(number)"
+                    number += 1
+                }
+                if !equalizerPresets.contains(preset) { equalizerPresets.append(preset) }
+                added.append(preset)
+                DebugLog.log("Equalizer import \(url.lastPathComponent): \(preset.name) \(preset.bands) bass \(preset.bass) treble \(preset.treble), off by \(item.error) dB at most")
+            }
+        }
+        var parts: [String] = []
+        if added.count == 1 { parts.append("Imported “\(added[0].name)”.") }
+        if added.count > 1 { parts.append("Imported \(added.count) presets.") }
+        if furthest >= 0.5 {
+            parts.append("\(added.count == 1 ? "It's" : "Some are") made for other bands, so the faders follow \(added.count == 1 ? "it" : "them") to within \(furthest.formatted(.number.precision(.fractionLength(0...1)))) dB.")
+        }
+        // A few are enough to see what's wrong.
+        parts += refused.prefix(2)
+        if refused.count > 2 { parts.append(refused.count == 3 ? "1 more wasn't either." : "\(refused.count - 2) more weren't either.") }
+        if !unread.isEmpty { parts.append("No equalizer settings in \(unread.joined(separator: ", ")).") }
+        return (parts.joined(separator: " "), added.count == 1 ? added[0] : nil)
+    }
+
+    /// The output picked in FlacDeck, nil to use the Mac's. The name is kept for when it isn't connected.
+    var output: OutputChoice? {
+        didSet {
+            defaults.set(output?.uid, forKey: Keys.outputUID)
+            defaults.set(output?.name, forKey: Keys.outputName)
+        }
+    }
+
+    /// Settings → Playback: songs about equally loud, from their ReplayGain tags. Off by default.
+    var replayGain: ReplayGainMode {
+        didSet { defaults.set(replayGain.rawValue, forKey: Keys.replayGain) }
+    }
+
     /// Called when the look changes (appearance, window style, accent), for the widget.
     @ObservationIgnored var onLookChange: (() -> Void)?
 
@@ -166,6 +239,15 @@ final class AppSettings {
         static let watchFolder = "watchFolder"
         static let exclusiveMode = "exclusiveMode"
         static let rateChangeSilence = "rateChangeSilence"
+        static let replayGain = "replayGain"
+        static let outputUID = "outputUID"
+        static let crossfade = "crossfade"
+        static let equalizerOn = "equalizerOn"
+        static let equalizerBands = "equalizerBands"
+        static let equalizerBass = "equalizerBass"
+        static let equalizerTreble = "equalizerTreble"
+        static let equalizerPresets = "equalizerPresets"
+        static let outputName = "outputName"
         static let shareUsageCount = "shareUsageCount"
     }
 
@@ -181,6 +263,16 @@ final class AppSettings {
         watchFolder = stored.object(forKey: Keys.watchFolder) as? Bool ?? true
         exclusiveMode = stored.object(forKey: Keys.exclusiveMode) as? Bool ?? false
         rateChangeSilence = min(max(stored.object(forKey: Keys.rateChangeSilence) as? Double ?? 0, 0), 2)
+        crossfade = min(max(stored.object(forKey: Keys.crossfade) as? Double ?? 0, 0), 12)
+        let bands = stored.array(forKey: Keys.equalizerBands) as? [Double] ?? []
+        equalizer = EqualizerSettings(
+            isOn: stored.bool(forKey: Keys.equalizerOn),
+            bands: bands.count == EqualizerSettings.flat.count ? bands.map { min(max($0, -12), 12) } : EqualizerSettings.flat,
+            bass: min(max(stored.double(forKey: Keys.equalizerBass), -12), 12),
+            treble: min(max(stored.double(forKey: Keys.equalizerTreble), -12), 12))
+        equalizerPresets = EqualizerPreset.read(stored.data(forKey: Keys.equalizerPresets))
+        output = stored.string(forKey: Keys.outputUID).map { OutputChoice(uid: $0, name: stored.string(forKey: Keys.outputName) ?? $0) }
+        replayGain = ReplayGainMode(rawValue: stored.string(forKey: Keys.replayGain) ?? "") ?? .off
         shareUsageCount = stored.object(forKey: Keys.shareUsageCount) as? Bool ?? true
     }
 

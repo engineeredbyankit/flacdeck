@@ -39,6 +39,7 @@ struct NowPlayingView: View {
                                        description: Text("Pick a song in Home, Folders, Albums or All Songs."))
             }
         }
+        .mainToolbar()
         .navigationTitle("Now Playing")
     }
 }
@@ -57,12 +58,16 @@ struct NowPlayingMain: View {
         let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 0) {
             LargeArtwork(track: track, side: coverSide)
-            Text(track.title)
-                .font(.system(size: 26, weight: .bold))
-                .tracking(-0.4)
-                .foregroundStyle(palette.text)
-                .lineLimit(2)
-                .padding(.top, 24)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(track.title)
+                    .font(.system(size: 26, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                HeartButton(track: track, size: 19)
+            }
+            .padding(.top, 24)
             Button {
                 if let name = Catalog.artistNames(of: track).first {
                     ui.open(artist: Catalog.artistID(name))
@@ -106,8 +111,11 @@ struct NowPlayingMain: View {
             .padding(.top, 2)
             controls(palette)
                 .padding(.top, 10)
-            VolumeBar(knob: 12, wide: true)
-                .padding(.top, 12)
+            HStack(spacing: 10) {
+                VolumeBar(knob: 12, wide: true)
+                OutputMenu(size: 14)
+            }
+            .padding(.top, 12)
         }
     }
 
@@ -125,7 +133,7 @@ struct NowPlayingMain: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(player.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(palette.secondaryText))
+                    .foregroundStyle(player.shuffle ? palette.on : palette.secondaryText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -163,7 +171,7 @@ struct NowPlayingMain: View {
             } label: {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(player.repeatMode == .off ? AnyShapeStyle(palette.secondaryText) : AnyShapeStyle(.tint))
+                    .foregroundStyle(player.repeatMode == .off ? palette.secondaryText : palette.on)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -174,7 +182,8 @@ struct NowPlayingMain: View {
     }
 }
 
-/// "FLAC 24/96  Plays at 96 kHz, no resampling", or what the output does instead.
+/// "FLAC 24/96  Plays at 96 kHz, no resampling", or what the output does instead, or
+/// "Switching to 96 kHz…" while the output changes rate for the next song.
 struct QualityLine: View {
     let track: Track
     @Environment(PlayerController.self) private var player
@@ -186,13 +195,18 @@ struct QualityLine: View {
             PlayingFormatChip(track: track)
             Text(note)
                 .font(.system(size: 12))
-                .foregroundStyle(player.rateNote == nil ? Palette(scheme, glass: settings.isGlass).secondaryText : Color.orange)
+                .foregroundStyle(player.rateNote == nil || player.switchingToRate != nil
+                    ? Palette(scheme, glass: settings.isGlass).secondaryText : Color.orange)
                 .lineLimit(2)
         }
         .help(player.outputName.isEmpty ? "" : "Output: \(player.outputName)")
     }
 
     private var note: String {
+        // The short pause before a song at another sample rate: the output is changing rate.
+        if let rate = player.switchingToRate {
+            return "Switching to \(Format.sampleRate(rate))…"
+        }
         if let rateNote = player.rateNote {
             return rateNote
         }
@@ -201,6 +215,17 @@ struct QualityLine: View {
         }
         let rate = Format.sampleRate(player.outputSampleRate)
         let output = Self.heardBits(song: track.bitDepth, output: player.outputBits).map { "\($0)-bit \(rate)" } ?? rate
+        // With ReplayGain on, the note says what it does, and never "bit-perfect".
+        if player.replayGainMode != .off {
+            guard let gain = player.replayGain else {
+                return "Plays at \(output), no ReplayGain tags" + (player.isEqualized ? ", equalizer on" : "")
+            }
+            let decibels = gain.decibels.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)))
+            return "Plays at \(output), ReplayGain \(decibels) dB" + (player.isEqualized ? ", equalizer on" : "")
+        }
+        if player.isEqualized {
+            return "Plays at \(output), equalizer on"
+        }
         if Int(player.outputSampleRate.rounded()) == track.sampleRate {
             if isBitPerfectButForVolume {
                 return player.volumeLeavesMusicUntouched
@@ -279,6 +304,7 @@ struct LargeArtwork: View {
 struct UpNextList: View {
     var fillsHeight = false
     @Environment(PlayerController.self) private var player
+    @Environment(UIState.self) private var ui
     @Environment(PlaylistModel.self) private var playlists
     @Environment(LibraryModel.self) private var library
     @Environment(AppSettings.self) private var settings
@@ -306,6 +332,14 @@ struct UpNextList: View {
                     Text(upcoming.count == 1 ? "1 song" : "\(upcoming.count) songs")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.secondaryText)
+                    Button("Save…") {
+                        ui.saveUpNextRequest += 1
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.secondaryText)
+                    .disabled(!upcoming.contains(where: \.track.isInLibrary))
+                    .help("Save these songs as a playlist, in this order")
                     Button("Clear") {
                         selection = []
                         player.clearUpNext()
@@ -386,6 +420,8 @@ struct UpNextList: View {
             return library.artist(id: id)?.name
         case .allSongs:
             return "All Songs"
+        case .favorites:
+            return "Favorites"
         case .search:
             return "Search"
         case .home:

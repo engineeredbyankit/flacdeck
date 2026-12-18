@@ -137,6 +137,7 @@ final class LibraryModel {
         do {
             let opened = try LibraryDatabase(url: AppPaths.databaseURL)
             database = opened
+            ScannedGains.shared.load((try? opened.scannedGains()) ?? [])
             async let order = Task.detached(priority: .userInitiated) { Self.loadOrder() }.value
             all = try await Task.detached(priority: .userInitiated) { try opened.allTracks() }.value
             savedOrder = await order
@@ -858,6 +859,14 @@ final class LibraryModel {
     }
 
     /// Any song in the index, connected or not. Views that call this redraw when the songs change.
+    /// The songs of an audio file: one, or the ones its CUE sheet lists, in order. Empty when
+    /// it isn't in the library.
+    func tracks(inFile path: String) -> [Track] {
+        if let track = track(path: path) { return [track] }
+        // Numbers in a sheet go up to 99.
+        return (0...99).compactMap { track(path: CueFiles.songPath(path, $0)) }
+    }
+
     func track(path: String) -> Track? {
         _ = tracksVersion
         return indexByPath[path].map { allTracks[$0] }
@@ -916,7 +925,7 @@ final class LibraryModel {
             var dated: [(id: Int64, date: Double)] = []
             dated.reserveCapacity(snapshot.count)
             for item in snapshot {
-                let url = URL(fileURLWithPath: item.path)
+                let url = URL(fileURLWithPath: CueFiles.filePath(item.path))
                 let added = (try? url.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
                 dated.append((item.id, added?.timeIntervalSince1970 ?? item.fallback))
             }

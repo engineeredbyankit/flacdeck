@@ -41,13 +41,19 @@ nonisolated struct ScanSummary: Sendable {
 /// Songs are only removed when the whole folder was read and it's still there at the end, so
 /// a drive that's unplugged, or a folder macOS won't open, never empties the library.
 nonisolated enum LibraryScanner {
-    static let audioExtensions: Set<String> = ["flac", "mp3", "m4a", "aac", "alac", "wav", "aif", "aiff", "aifc", "caf"]
+    static let audioExtensions: Set<String> = ExtraFormats.extensions
+        .union(["flac", "mp3", "m4a", "aac", "alac", "wav", "aif", "aiff", "aifc", "caf"])
 
     struct FileInfo: Sendable {
         let url: URL
         let path: String
         let size: Int64
         let modifiedAt: Double
+        /// The CUE sheet next to it that splits it into songs.
+        var cue: CueFiles.Sidecar?
+
+        /// What its songs are saved with: a changed sheet counts as a changed file.
+        var stampDate: Double { max(modifiedAt, cue?.modifiedAt ?? 0) }
     }
 
     static func scan(folder: String, database: LibraryDatabase,
@@ -64,37 +70,49 @@ nonisolated enum LibraryScanner {
         summary.filesFound = files.count
 
         let known = try database.fileStamps(under: folder)
-        var jobs: [(file: FileInfo, stamp: LibraryDatabase.FileStamp?)] = []
+        // The songs known from each file: one, or several when a CUE sheet splits it.
+        var knownByFile: [String: [String: LibraryDatabase.FileStamp]] = [:]
+        for (path, stamp) in known {
+            knownByFile[stamp.cueFile == nil ? path : CueFiles.filePath(path), default: [:]][path] = stamp
+        }
+        var jobs: [(file: FileInfo, known: [String: LibraryDatabase.FileStamp])] = []
         for file in files {
-            if let stamp = known[file.path] {
-                if stamp.size != file.size || abs(stamp.modifiedAt - file.modifiedAt) > 0.5 {
-                    jobs.append((file, stamp))
-                }
-            } else {
-                jobs.append((file, nil))
+            let songs = knownByFile[file.path] ?? [:]
+            let isCurrent = songs.values.allSatisfy { stamp in
+                stamp.size == file.size && abs(stamp.modifiedAt - file.stampDate) <= 0.5
+                    // Its sheet, or the one in its own tags when there's none next to it.
+                    && (stamp.cueFile == file.cue?.path || (file.cue == nil && stamp.cueFile == file.path))
+            }
+            if songs.isEmpty || !isCurrent {
+                jobs.append((file, songs))
             }
         }
+        /// Songs of files that were read again and don't have them anymore.
+        var replaced: [Int64] = []
 
         let now = Date().timeIntervalSince1970
         var batch: [Track] = []
         var done = 0
-        try await withThrowingTaskGroup(of: (Track?, Bool).self) { group in
+        try await withThrowingTaskGroup(of: ([Track], [String: LibraryDatabase.FileStamp]).self) { group in
             var iterator = jobs.makeIterator()
             for _ in 0..<4 {
                 guard let job = iterator.next() else { break }
                 group.addTask {
-                    let track = await readTrack(job.file, existing: job.stamp, now: now)
-                    return (track, job.stamp == nil)
+                    (await readTracks(job.file, known: job.known, now: now), job.known)
                 }
             }
             while let result = try await group.next() {
-                let (track, isNew) = result
+                let (tracks, before) = result
                 done += 1
-                if let track {
-                    batch.append(track)
-                    if isNew { summary.added += 1 } else { summary.updated += 1 }
-                } else {
+                if tracks.isEmpty {
                     summary.unreadable += 1
+                } else {
+                    batch.append(contentsOf: tracks)
+                    for track in tracks {
+                        if track.rowID == nil { summary.added += 1 } else { summary.updated += 1 }
+                    }
+                    let kept = Set(tracks.compactMap(\.rowID))
+                    replaced += before.values.map(\.id).filter { !kept.contains($0) }
                 }
                 if batch.count >= 100 {
                     try database.save(batch)
@@ -105,21 +123,22 @@ nonisolated enum LibraryScanner {
                 }
                 if let job = iterator.next() {
                     group.addTask {
-                        let track = await readTrack(job.file, existing: job.stamp, now: now)
-                        return (track, job.stamp == nil)
+                        (await readTracks(job.file, known: job.known, now: now), job.known)
                     }
                 }
             }
         }
         try database.save(batch)
+        try database.deleteTracks(ids: replaced)
+        summary.removed = replaced.count
 
         summary.complete = listing.failures == 0
         summary.folderState = MusicFolder.check(folder)
         if summary.folderState == .connected && summary.complete {
             let onDisk = Set(files.map(\.path))
-            let removedIDs = known.filter { !onDisk.contains($0.key) }.map { $0.value.id }
+            let removedIDs = knownByFile.filter { !onDisk.contains($0.key) }.flatMap { $0.value.values.map(\.id) }
             try database.deleteTracks(ids: removedIDs)
-            summary.removed = removedIDs.count
+            summary.removed += removedIDs.count
         }
         summary.seconds = Date().timeIntervalSince(started)
         return summary
@@ -142,7 +161,12 @@ nonisolated enum LibraryScanner {
             }
         ) else { return ([], 1) }
         var files: [FileInfo] = []
+        var sheets: [URL] = []
         while let url = enumerator.nextObject() as? URL {
+            if url.pathExtension.lowercased() == "cue" {
+                sheets.append(url)
+                continue
+            }
             guard audioExtensions.contains(url.pathExtension.lowercased()) else { continue }
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
                 failures += 1
@@ -156,7 +180,23 @@ nonisolated enum LibraryScanner {
                 modifiedAt: values.contentModificationDate?.timeIntervalSince1970 ?? 0
             ))
         }
+        CueFiles.match(&files, with: sheets)
         return (files, failures)
+    }
+
+    /// The songs of a file: one, or the ones its CUE sheet lists. Empty when it can't be read.
+    /// `known` are the songs the library has from it, which keep their ids.
+    static func readTracks(_ file: FileInfo, known: [String: LibraryDatabase.FileStamp], now: Double) async -> [Track] {
+        guard var whole = await readTrack(file, existing: known[file.path], now: now) else { return [] }
+        whole.modifiedAt = file.stampDate
+        if known[file.path] == nil, let first = known.values.map(\.addedAt).min() {
+            whole.addedAt = first
+        }
+        let songs = CueFiles.split(whole, sidecar: file.cue, known: known)
+        guard songs.isEmpty else { return songs }
+        // A sheet that doesn't fit the file: remember it, so the file isn't read again each time.
+        whole.cueFile = file.cue?.path
+        return [whole]
     }
 
     static func readTrack(_ file: FileInfo, existing: LibraryDatabase.FileStamp?, now: Double) async -> Track? {
@@ -167,6 +207,9 @@ nonisolated enum LibraryScanner {
                 // No sample count in the header: ask Apple's decoder for the length.
                 tags?.duration = await AVTagReader.read(url: file.url, fileSize: file.size)?.duration ?? 0
             }
+        }
+        if ExtraFormats.contains(file.url) {
+            tags = ExtraTags.trackTags(of: file.url, fileSize: file.size)
         }
         if tags == nil {
             tags = await AVTagReader.read(url: file.url, fileSize: file.size)

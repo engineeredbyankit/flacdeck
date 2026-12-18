@@ -44,6 +44,9 @@ struct LyricsPanel: View {
                 Button("Search Again") {
                     store.searchAgain(for: track)
                 }
+                Button("Import Lyrics File…") {
+                    AppModel.shared.importLyrics(for: track)
+                }
                 Button("Paste or Type Lyrics…") {
                     pasting = true
                 }
@@ -92,11 +95,14 @@ struct LyricsPanel: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("No lyrics found for this song")
                         .font(.title3.weight(.semibold))
-                    Text("FlacDeck looked for an .lrc file next to the song, the song's own tags and lrclib.net. You can paste them in, and they'll stay with this song.")
+                    Text("FlacDeck looked for an .lrc file next to the song, the song's own tags and lrclib.net. You can import a file or paste them in, and they'll stay with this song.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
+                        Button("Import File…") {
+                            AppModel.shared.importLyrics(for: track)
+                        }
                         Button("Paste Lyrics…") {
                             pasting = true
                         }
@@ -210,7 +216,7 @@ struct PasteLyricsSheet: View {
                 }
                 .keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    if store.save(text: text, for: track) {
+                    if store.save(text: text, for: track) != nil {
                         dismiss()
                     } else {
                         problem = "There's no text to save."
@@ -226,10 +232,10 @@ struct PasteLyricsSheet: View {
 
     private func openFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "lrc") ?? .plainText, .plainText]
+        panel.allowedContentTypes = AppModel.lyricsFileTypes
         panel.allowsMultipleSelection = false
         panel.directoryURL = track.url.deletingLastPathComponent()
-        if panel.runModal() == .OK, let url = panel.url, let loaded = try? String(contentsOf: url, encoding: .utf8) {
+        if panel.runModal() == .OK, let url = panel.url, let loaded = TextFile.read(url) {
             text = loaded
         }
     }

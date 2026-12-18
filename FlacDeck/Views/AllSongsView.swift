@@ -78,7 +78,7 @@ struct AllSongsView: View {
         })
         items.append(ClosureMenuItem(title: "Copy File Path") {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(tracks.map(\.path).joined(separator: "\n"), forType: .string)
+            NSPasteboard.general.setString(tracks.map(\.filePath).joined(separator: "\n"), forType: .string)
         })
         return items
     }

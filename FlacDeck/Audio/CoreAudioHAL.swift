@@ -84,6 +84,21 @@ nonisolated enum CoreAudioHAL {
         allDevices().filter { hasOutputStreams($0) && !(uid(of: $0) ?? "").hasPrefix("CADefaultDeviceAggregate") }
     }
 
+    /// The outputs to pick from in FlacDeck: all of them but the ones their driver hides.
+    static func outputChoices() -> [OutputChoice] {
+        outputDevices().compactMap { device in
+            let hidden: UInt32? = scalar(device, kAudioDevicePropertyIsHidden)
+            guard hidden != 1, isAlive(device), let uid = uid(of: device) else { return nil }
+            return OutputChoice(uid: uid, name: name(of: device))
+        }
+    }
+
+    /// The output picked in FlacDeck, when it's connected.
+    static func chosenOutput(_ uid: String?) -> AudioDeviceID? {
+        guard let uid, let device = device(forUID: uid), isAlive(device), outputDevices().contains(device) else { return nil }
+        return device
+    }
+
     static func isAlive(_ device: AudioDeviceID) -> Bool {
         guard device != 0 else { return false }
         let alive: UInt32? = scalar(device, kAudioDevicePropertyDeviceIsAlive)
@@ -404,7 +419,9 @@ nonisolated enum CoreAudioHAL {
 
     /// The device FlacDeck should play to: the Mac's current output, or a sensible fallback
     /// when Core Audio can't report one.
-    static func resolveOutputDevice(lastUsedUID: String?) -> (id: AudioDeviceID, how: String)? {
+    static func resolveOutputDevice(chosenUID: String?, lastUsedUID: String?) -> (id: AudioDeviceID, how: String)? {
+        if let chosen = chosenOutput(chosenUID) { return (chosen, "picked in FlacDeck") }
+
         let outputs = outputDevices()
         let usable: (AudioDeviceID) -> Bool = { $0 != 0 && outputs.contains($0) && isAlive($0) }
 
@@ -464,4 +481,11 @@ nonisolated final class AppNames: @unchecked Sendable {
     func remember(_ name: String, for bundleID: String) {
         lock.withLock { names[bundleID] = name }
     }
+}
+
+/// An output to pick in FlacDeck. The UID stays the same when a DAC is unplugged and comes back.
+nonisolated struct OutputChoice: Sendable, Equatable, Identifiable {
+    let uid: String
+    let name: String
+    var id: String { uid }
 }

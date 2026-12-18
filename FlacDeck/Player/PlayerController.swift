@@ -29,7 +29,10 @@ final class PlayerController {
     }
     private(set) var isPlaying = false {
         didSet {
-            if isPlaying != oldValue { schedulePoll() }
+            if isPlaying != oldValue {
+                schedulePoll()
+                onPlayingChanged?(isPlaying)
+            }
         }
     }
     private(set) var position: Double = 0
@@ -46,6 +49,14 @@ final class PlayerController {
     /// Another app playing through the same output right now, if any.
     private(set) var sharedWith: String?
     private(set) var rateNote: String?
+    /// The rate the output is switching to right now (the short pause before a song at
+    /// another sample rate), nil the rest of the time.
+    private(set) var switchingToRate: Double?
+    /// ReplayGain (Settings → Playback) and what it does to this song, nil when it has no tags.
+    private(set) var replayGainMode = ReplayGainMode.off
+    private(set) var replayGain: ReplayGain.Applied?
+    /// The equalizer is on and changes the music.
+    private(set) var isEqualized = false
     /// False for songs on a drive that isn't connected (set by AppModel from the library).
     @ObservationIgnored var isAvailable: (Track) -> Bool = { _ in true }
     /// A short notice for the player bar, like "Paused because the output changed".
@@ -113,6 +124,8 @@ final class PlayerController {
     }
     /// Called when playback paused at the end of a song for the sleep timer.
     @ObservationIgnored var onPausedAfterSong: (() -> Void)?
+    /// The music started or stopped. The sleep timer only counts while it plays.
+    @ObservationIgnored var onPlayingChanged: ((Bool) -> Void)?
     @ObservationIgnored private var lastSave = Date.distantPast
 
     /// Called when the playing song changes (and once after a restore).
@@ -145,8 +158,33 @@ final class PlayerController {
         outputVolume.onChange = { [weak self] in
             self?.outputVolumeChanged()
         }
+        outputVolume.onOutputsChange = { [weak self] in
+            self?.refreshOutputs()
+        }
         outputVolume.start()
         outputVolumeChanged()
+        refreshOutputs()
+    }
+
+    /// The outputs connected right now, for the output picker.
+    private(set) var outputs: [OutputChoice] = []
+    /// The Mac's output, shown next to "Same as the Mac".
+    private(set) var macOutputName = ""
+
+    private func refreshOutputs() {
+        let found = CoreAudioHAL.outputChoices().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if found != outputs { outputs = found }
+        // In exclusive mode the Mac's output points elsewhere for as long as a song plays.
+        if !isExclusive || macOutputName.isEmpty {
+            let name = CoreAudioHAL.name(of: CoreAudioHAL.defaultOutputDevice())
+            if name != macOutputName { macOutputName = name }
+        }
+    }
+
+    /// Plays through this output from now on, or through the Mac's (nil).
+    func setOutput(_ uid: String?) {
+        engine.setOutput(uid)
+        outputVolume.chosenUID = uid
     }
 
     private static var savedVolume: Double {
@@ -277,15 +315,19 @@ final class PlayerController {
     /// Play or double-click on a list: one song chosen plays the whole list from it; several
     /// chosen play just those, in the list's order.
     func play(_ list: [Track], chosen: (Track) -> Bool, shuffled: Bool? = nil, context: PlayContext?) {
-        let picked = list.filter(chosen)
-        if picked.count == 1, let only = picked.first, !isAvailable(only) {
-            notice = Self.notConnectedNotice(only)
-            return
-        }
-        if picked.count > 1 {
-            play(picked, startAt: 0, shuffled: shuffled, context: context)
-        } else if let index = list.firstIndex(where: chosen) {
-            play(list, startAt: index, shuffled: shuffled, context: context)
+        play(list, places: list.indices.filter { chosen(list[$0]) }, shuffled: shuffled, context: context)
+    }
+
+    /// The same with the chosen songs' places in the list, for a list that can have the same
+    /// song twice (a playlist).
+    func play(_ list: [Track], places: [Int], shuffled: Bool? = nil, context: PlayContext?) {
+        guard let first = places.first else { return }
+        if places.count > 1 {
+            play(places.map { list[$0] }, startAt: 0, shuffled: shuffled, context: context)
+        } else if isAvailable(list[first]) {
+            play(list, startAt: first, shuffled: shuffled, context: context)
+        } else {
+            notice = Self.notConnectedNotice(list[first])
         }
     }
 
@@ -349,7 +391,7 @@ final class PlayerController {
 
     /// The song's file is there to play.
     private func canPlay(_ track: Track) -> Bool {
-        isAvailable(track) && FileManager.default.fileExists(atPath: track.path)
+        isAvailable(track) && FileManager.default.fileExists(atPath: track.filePath)
     }
 
     /// The next entry after `index` that can play, without going around.
@@ -626,7 +668,7 @@ final class PlayerController {
         case .failed(let entryID, let message):
             let track = entries.first(where: { $0.id == entryID })?.track
             let name = track?.title ?? "a song"
-            if let track, !FileManager.default.fileExists(atPath: track.path) {
+            if let track, !FileManager.default.fileExists(atPath: track.filePath) {
                 // A drive unplugged or a file moved: say so plainly.
                 notice = isAvailable(track) ? "Couldn't find “\(name)”. It was moved or deleted" : Self.notConnectedNotice(track)
             } else {
@@ -666,12 +708,16 @@ final class PlayerController {
         if outputSampleRate != status.deviceSampleRate { outputSampleRate = status.deviceSampleRate }
         if streamSampleRate != status.streamSampleRate { streamSampleRate = status.streamSampleRate }
         if rateNote != status.rateNote { rateNote = status.rateNote }
+        if switchingToRate != status.switchingToRate { switchingToRate = status.switchingToRate }
+        if replayGainMode != status.replayGainMode { replayGainMode = status.replayGainMode }
+        if replayGain != status.replayGain { replayGain = status.replayGain }
+        if isEqualized != status.isEqualized { isEqualized = status.isEqualized }
         if outputBits != status.outputBits { outputBits = status.outputBits }
         if isExclusive != status.isExclusive {
             isExclusive = status.isExclusive
             if !isExclusive {
                 // The output is shared again: the bar follows the Mac's output once more.
-                outputVolume.followMacOutput()
+                outputVolume.followOutput()
                 outputVolumeChanged()
             }
         }
@@ -734,7 +780,8 @@ final class PlayerController {
 
     /// Saves the current listen to the history (if it was long enough) and starts a new count.
     private func commitListen() {
-        if let track = listenTrack, listenedSeconds > 0 {
+        // A song opened from outside the library plays without a trace in the history.
+        if let track = listenTrack, listenedSeconds > 0, track.isInLibrary {
             history?.record(path: track.path, seconds: listenedSeconds, duration: track.duration, context: listenContext)
         }
         listenTrack = nil
@@ -832,6 +879,21 @@ final class PlayerController {
     /// Settings → Sound → Exclusive mode.
     func setExclusiveMode(_ enabled: Bool) {
         engine.setExclusiveMode(enabled)
+    }
+
+    /// Settings → Playback → Crossfade.
+    func setCrossfade(_ seconds: Double) {
+        engine.setCrossfade(seconds)
+    }
+
+    /// Settings → Equalizer.
+    func setEqualizer(_ settings: EqualizerSettings) {
+        engine.setEqualizer(settings)
+    }
+
+    /// Settings → Playback → ReplayGain.
+    func setReplayGain(_ mode: ReplayGainMode) {
+        engine.setReplayGain(mode)
     }
 
     /// Settings → Sound → Silence after a rate change.

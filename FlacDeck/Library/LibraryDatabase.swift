@@ -8,6 +8,8 @@ nonisolated final class LibraryDatabase: Sendable {
         let size: Int64
         let modifiedAt: Double
         let addedAt: Double
+        /// The CUE sheet the song came from, nil for a song with a file of its own.
+        var cueFile: String?
     }
 
     let pool: DatabasePool
@@ -74,7 +76,45 @@ nonisolated final class LibraryDatabase: Sendable {
                 table.column("addedAt", .double).notNull()
             }
         }
+        migrator.registerMigration("v3-favorites") { db in
+            try db.create(table: "favorite") { table in
+                table.column("path", .text).notNull().primaryKey()
+                table.column("addedAt", .double).notNull()
+            }
+        }
+        migrator.registerMigration("v4-cue") { db in
+            try db.alter(table: "track") { table in
+                table.add(column: "cueStart", .double)
+                table.add(column: "cueEnd", .double)
+                table.add(column: "cueFile", .text)
+            }
+            // Long files can have a CUE sheet in their tags: the next scan reads them again.
+            try db.execute(sql: "UPDATE track SET modifiedAt = 0 WHERE duration > 1200")
+        }
+        migrator.registerMigration("v5-scanned-gain") { db in
+            try db.create(table: "scannedGain") { table in
+                table.primaryKey("path", .text)
+                table.column("fileSize", .integer).notNull()
+                table.column("modifiedAt", .double).notNull()
+                table.column("trackGain", .double).notNull()
+                table.column("trackPeak", .double).notNull()
+                table.column("albumGain", .double)
+                table.column("albumPeak", .double)
+            }
+        }
         return migrator
+    }
+
+    func scannedGains() throws -> [ScannedGain] {
+        try pool.read { try ScannedGain.fetchAll($0) }
+    }
+
+    func save(_ gains: [ScannedGain]) throws {
+        try pool.write { db in
+            for gain in gains {
+                try gain.save(db)
+            }
+        }
     }
 
     func allTracks() throws -> [Track] {
@@ -89,11 +129,11 @@ nonisolated final class LibraryDatabase: Sendable {
         let range = Self.pathRange(under: folder)
         return try pool.read { db in
             var stamps: [String: FileStamp] = [:]
-            let rows = try Row.fetchCursor(db, sql: "SELECT id, path, fileSize, modifiedAt, addedAt FROM track WHERE path >= ? AND path < ?",
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, path, fileSize, modifiedAt, addedAt, cueFile FROM track WHERE path >= ? AND path < ?",
                                            arguments: [range.from, range.to])
             while let row = try rows.next() {
                 let path: String = row["path"]
-                stamps[path] = FileStamp(id: row["id"], size: row["fileSize"], modifiedAt: row["modifiedAt"], addedAt: row["addedAt"])
+                stamps[path] = FileStamp(id: row["id"], size: row["fileSize"], modifiedAt: row["modifiedAt"], addedAt: row["addedAt"], cueFile: row["cueFile"])
             }
             return stamps
         }

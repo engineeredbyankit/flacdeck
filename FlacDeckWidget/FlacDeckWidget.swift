@@ -251,6 +251,9 @@ struct NowPlayingWidgetView: View {
     private var accent: Color { isDark ? entry.accentDark : entry.accentLight }
     private var primary: Color { palette.text }
     private var secondary: Color { palette.secondaryText }
+    /// Shuffle and repeat while they're on. The monochrome widget style has one color, so
+    /// there "on" is full strength next to the dimmer "off".
+    private var on: Color { isMonochrome ? primary : palette.on }
 
     var body: some View {
         Group {
@@ -427,7 +430,7 @@ struct NowPlayingWidgetView: View {
             Button(intent: ToggleShuffleIntent()) {
                 Image(systemName: "shuffle")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(entry.shuffle ? accent : secondary)
+                    .foregroundStyle(entry.shuffle ? on : secondary)
                     .frame(width: 28, height: 30)
                     .contentShape(Rectangle())
             }
@@ -443,7 +446,7 @@ struct NowPlayingWidgetView: View {
             Button(intent: CycleRepeatIntent()) {
                 Image(systemName: entry.repeatMode == "one" ? "repeat.1" : "repeat")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(entry.repeatMode == "off" ? secondary : accent)
+                    .foregroundStyle(entry.repeatMode == "off" ? secondary : on)
                     .frame(width: 28, height: 30)
                     .contentShape(Rectangle())
             }

@@ -8,6 +8,7 @@ nonisolated enum PlayContext: Hashable, Sendable, Codable {
     case album(String)
     case artist(String)
     case allSongs
+    case favorites
     case search
     case home
 
@@ -19,6 +20,7 @@ nonisolated enum PlayContext: Hashable, Sendable, Codable {
         case .album(let id): "album:" + id
         case .artist(let id): "artist:" + id
         case .allSongs: "allSongs"
+        case .favorites: "favorites"
         case .search: "search"
         case .home: "home"
         }
@@ -36,6 +38,7 @@ nonisolated enum PlayContext: Hashable, Sendable, Codable {
         } else {
             switch key {
             case "allSongs": self = .allSongs
+            case "favorites": self = .favorites
             case "search": self = .search
             case "home": self = .home
             default: return nil

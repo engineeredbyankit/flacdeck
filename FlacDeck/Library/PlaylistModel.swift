@@ -3,6 +3,16 @@ import GRDB
 import Observation
 import SwiftUI
 
+/// A song at its place in a playlist. A playlist can have the same song twice (a saved Up
+/// Next, an imported playlist), so the path alone doesn't tell two rows apart.
+nonisolated struct PlaylistRow: Identifiable, Sendable {
+    /// The path, with a number after it from the second time the song comes up.
+    let id: String
+    /// Its place in the playlist's full order, songs that aren't in the library included.
+    let index: Int
+    let track: Track
+}
+
 /// Playlists made by hand. Songs are kept by file path, in the order you put them.
 @Observable
 final class PlaylistModel {
@@ -45,6 +55,17 @@ final class PlaylistModel {
     /// The playlist's songs that are still in the library, in order.
     func tracks(in id: Int64, library: LibraryModel) -> [Track] {
         paths(in: id).compactMap { library.track(path: $0) }
+    }
+
+    /// The same songs as `tracks(in:library:)`, with their places in the playlist.
+    func rows(in id: Int64, library: LibraryModel) -> [PlaylistRow] {
+        var seen: [String: Int] = [:]
+        return paths(in: id).enumerated().compactMap { index, path in
+            let count = (seen[path] ?? 0) + 1
+            seen[path] = count
+            guard let track = library.track(path: path) else { return nil }
+            return PlaylistRow(id: count == 1 ? path : "\(path)\n\(count)", index: index, track: track)
+        }
     }
 
     /// "Road trip", or "Road trip 2" if that name is taken.
@@ -114,8 +135,10 @@ final class PlaylistModel {
         save(paths(in: id) + fresh, in: id)
     }
 
-    func remove(paths removed: Set<String>, from id: Int64) {
-        save(paths(in: id).filter { !removed.contains($0) }, in: id)
+    /// Takes out the songs at these places in the playlist's full order (PlaylistRow.index).
+    func remove(at places: IndexSet, from id: Int64) {
+        guard !places.isEmpty else { return }
+        save(paths(in: id).enumerated().filter { !places.contains($0.offset) }.map(\.element), in: id)
     }
 
     func move(from source: IndexSet, to destination: Int, in id: Int64) {

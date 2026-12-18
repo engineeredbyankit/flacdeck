@@ -110,6 +110,12 @@ nonisolated enum AVTagReader {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// "3 of 12" for a track or disc number in an M4A file, for Get Info.
+    static func numberPair(of item: AVMetadataItem) async -> String? {
+        guard let pair = await iTunesPair(item), let number = pair.number else { return nil }
+        return pair.total.map { "\(number) of \($0)" } ?? "\(number)"
+    }
+
     /// iTunes stores track and disc numbers as 8 bytes: 0, 0, number (2 bytes), total (2 bytes), 0, 0.
     private static func iTunesPair(_ item: AVMetadataItem) async -> (number: Int?, total: Int?)? {
         guard let data = (try? await item.load(.dataValue)) ?? nil, data.count >= 6 else {

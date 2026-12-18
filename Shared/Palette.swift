@@ -79,6 +79,12 @@ struct Palette {
         pick(dark: Color(hex: 0xE9EBEF), darkGlass: .white, light: Color(hex: 0x1B1C1F), lightGlass: Color(hex: 0x111214))
     }
 
+    /// Shuffle and repeat while they're on: an icy blue, easy to tell from the grey they have
+    /// when off. (They used the accent, and the Silver accent next to grey looks almost the same.)
+    var on: Color {
+        pick(dark: Color(hex: 0x5EBBFF), darkGlass: Color(hex: 0x7CCBFF), light: Color(hex: 0x0A6FD8), lightGlass: Color(hex: 0x0560C4))
+    }
+
     /// The empty part of a progress or volume bar.
     var track: Color {
         pick(dark: .white.opacity(0.16), darkGlass: .white.opacity(0.28), light: .black.opacity(0.12), lightGlass: .black.opacity(0.16))

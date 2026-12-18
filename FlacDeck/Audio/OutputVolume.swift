@@ -2,7 +2,7 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 
-/// The Mac's own volume for its current output, the one the volume keys, the menu bar and
+/// The volume macOS has for the output FlacDeck plays through: for the Mac's output, the one the volume keys, the menu bar and
 /// Control Center change. FlacDeck's volume bar sets it and follows it, so the bar and the
 /// keys always agree and FlacDeck itself sends the music untouched. Some outputs have no
 /// volume macOS can change (many USB DACs, HDMI); then the bar is FlacDeck's own volume
@@ -12,7 +12,18 @@ final class OutputVolume {
     /// output does.
     var onChange: (() -> Void)?
 
-    /// The output being followed: the Mac's current output.
+    /// Called on the main thread when outputs come or go, or the Mac's output changes.
+    var onOutputsChange: (() -> Void)?
+    /// The output picked in FlacDeck, nil for the Mac's. Its volume is the one the bar shows.
+    var chosenUID: String? {
+        didSet {
+            guard chosenUID != oldValue else { return }
+            followOutput()
+            onChange?()
+        }
+    }
+
+    /// The output being followed: the picked one while it's connected, else the Mac's.
     private(set) var device: AudioDeviceID = 0
     private var watched: [(address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
     private var outputBlock: AudioObjectPropertyListenerBlock?
@@ -30,14 +41,17 @@ final class OutputVolume {
         let block: AudioObjectPropertyListenerBlock = { @Sendable [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.followMacOutput()
+                self.followOutput()
                 self.onChange?()
+                self.onOutputsChange?()
             }
         }
         if AudioObjectAddPropertyListenerBlock(CoreAudioHAL.systemObject, &address, .main, block) == noErr {
             outputBlock = block
         }
-        followMacOutput()
+        var devices = CoreAudioHAL.address(kAudioHardwarePropertyDevices)
+        AudioObjectAddPropertyListenerBlock(CoreAudioHAL.systemObject, &devices, .main, block)
+        followOutput()
     }
 
     /// The output's volume, 0 to 1, or nil when macOS can't change it.
@@ -108,9 +122,13 @@ final class OutputVolume {
         return abs(lastSet.level - level) < 0.02
     }
 
-    /// Follows the Mac's output. While FlacDeck has its output to itself (exclusive mode),
+    /// Follows the picked output, or the Mac's. While FlacDeck has its output to itself (exclusive mode),
     /// macOS points the Mac's output at another device; the bar stays with the music.
-    func followMacOutput() {
+    func followOutput() {
+        if let chosen = CoreAudioHAL.chosenOutput(chosenUID) {
+            follow(chosen)
+            return
+        }
         if device != 0, CoreAudioHAL.hogModeOwner(of: device) == getpid() {
             return
         }

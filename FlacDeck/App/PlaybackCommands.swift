@@ -11,6 +11,12 @@ struct PlaybackCommands: Commands {
     let updates: Updates
     @Environment(\.openWindow) private var openWindow
 
+    /// A playlist is open in the library window, so it can be exported.
+    private var showsPlaylist: Bool {
+        if case .playlist = ui.sidebar { return true }
+        return false
+    }
+
     /// The standard About panel with just "Version 1.0". Left to itself it adds the build
     /// number in brackets, "Version 1.0 (1.0)".
     static func showAbout() {
@@ -36,6 +42,19 @@ struct PlaybackCommands: Commands {
                 ui.newPlaylistRequest += 1
             }
             .keyboardShortcut("n")
+            Divider()
+            Button("Import Playlist…") {
+                // The library window shows how it went.
+                MainWindow.show(using: openWindow)
+                AppModel.shared.importPlaylists()
+            }
+            Button("Export Playlist…") {
+                if case .playlist(let id) = ui.sidebar {
+                    MainWindow.show(using: openWindow)
+                    AppModel.shared.exportPlaylist(id)
+                }
+            }
+            .disabled(!showsPlaylist)
         }
 
         CommandGroup(after: .textEditing) {
@@ -117,6 +136,16 @@ struct PlaybackCommands: Commands {
                 }
             }
 
+            Button("Save Up Next as Playlist…") {
+                // The library window asks for the name, so it has to be there first.
+                let wasOpen = MainWindow.isOpen
+                MainWindow.show(using: openWindow)
+                DispatchQueue.main.asyncAfter(deadline: .now() + (wasOpen ? 0 : 0.8)) {
+                    ui.saveUpNextRequest += 1
+                }
+            }
+            .disabled(!player.upNext.contains(where: \.track.isInLibrary))
+
             Button("Clear Up Next") {
                 player.clearUpNext()
             }
@@ -148,6 +177,11 @@ struct PlaybackCommands: Commands {
                 ui.sidebar = .artists
             }
             .keyboardShortcut("4")
+
+            Button("Favorites") {
+                ui.sidebar = .favorites
+            }
+            .keyboardShortcut("5")
 
             Divider()
 
