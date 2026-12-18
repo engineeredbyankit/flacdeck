@@ -60,23 +60,22 @@ struct AlbumGrid: View {
                     ])
                 }
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             if all.isEmpty {
                 ContentUnavailableView("No albums yet", systemImage: "square.stack",
                                        description: Text("Songs show up here by album once their tags name one."))
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if albums.isEmpty {
                 ContentUnavailableView.search(text: query)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 20, alignment: .top)],
-                              alignment: .leading, spacing: 24) {
+                    TileGrid {
                         ForEach(albums) { album in
                             AlbumTile(album: album, open: open)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .pageEdges()
                     .padding(.top, 4)
                     .padding(.bottom, 24)
                 }
@@ -121,7 +120,7 @@ struct AlbumTile: View {
             VStack(alignment: .leading, spacing: 9) {
                 GeometryReader { geometry in
                     ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) },
-                                size: geometry.size.width, cornerRadius: 10)
+                                size: geometry.size.width, cornerRadius: settings.look.page.coverRadius)
                 }
                 .aspectRatio(1, contentMode: .fit)
                 .tileShadow(scheme)
@@ -173,13 +172,13 @@ struct AlbumDetailView: View {
             let palette = Palette(scheme, glass: settings.isGlass)
             VStack(alignment: .leading, spacing: 18) {
                 BackButton(title: backTitle)
-                    .padding(.horizontal, 40)
+                    .pageEdges()
                 HStack(alignment: .bottom, spacing: 24) {
                     ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: 168, cornerRadius: 12)
                         .tileShadow(scheme)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(album.title)
-                            .font(.system(size: 28, weight: .bold))
+                            .font(.system(size: settings.look.page.titleSize, weight: .bold))
                             .tracking(-0.4)
                             .foregroundStyle(palette.text)
                             .lineLimit(2)
@@ -209,7 +208,7 @@ struct AlbumDetailView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 40)
+                .pageEdges()
                 SongList(tracks: tracks, context: .album(album.id), numbered: true, selection: $selection)
             }
             .playerBarInset()

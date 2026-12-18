@@ -18,19 +18,52 @@ nonisolated enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// FlacDeck's three looks (Settings → General → Look). Each has its own layout, in Views/Glass,
+/// Views/Gallery and Views/Studio; the pages' lists and everything under them are shared.
 nonisolated enum WindowStyle: String, CaseIterable, Identifiable, Sendable {
-    /// See-through Liquid Glass: the desktop shows through the window, blurred. The default
-    /// on macOS 26 and later; earlier versions always use Standard.
+    /// Black and Liquid Glass, with a sidebar and a floating player bar. The default on macOS 26
+    /// and later, which it needs.
     case glass
-    /// Solid background: pure black in dark mode, silver in light mode.
-    case standard
+    /// The player in a panel on the left, the sections along the top, big titles. Solid. The
+    /// default before macOS 26.
+    case gallery
+    /// Small section icons on the left, the player and Up Next always on the right. Solid.
+    case studio
+
+    /// The saved choice. Up to 1.3 there was one solid look, "standard": Gallery took its place.
+    init?(saved: String?) {
+        self.init(rawValue: saved == "standard" ? "gallery" : saved ?? "")
+    }
+
+    /// The looks this Mac can show.
+    static var available: [WindowStyle] {
+        AppSettings.glassAvailable ? allCases : [.gallery, .studio]
+    }
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .standard: "Standard"
         case .glass: "Liquid Glass"
+        case .gallery: "Gallery"
+        case .studio: "Studio"
+        }
+    }
+}
+
+/// Where the Liquid Glass look takes its color from.
+nonisolated enum GlassColor: String, CaseIterable, Identifiable, Sendable {
+    /// The desktop picture behind the window. The default.
+    case wallpaper
+    /// The playing song's cover.
+    case song
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .wallpaper: "From your wallpaper"
+        case .song: "From the playing song"
         }
     }
 }
@@ -79,6 +112,11 @@ final class AppSettings {
         }
     }
 
+    /// Where the Liquid Glass look takes its color from.
+    var glassColor: GlassColor {
+        didSet { defaults.set(glassColor.rawValue, forKey: Keys.glassColor) }
+    }
+
     /// Silver, or the color of the playing song's cover for buttons, progress and lyrics.
     var accent: AccentStyle {
         didSet {
@@ -89,20 +127,20 @@ final class AppSettings {
 
     var usesCoverColors: Bool { accent == .cover }
 
-    /// Liquid Glass needs macOS 26; before that every window is Standard.
-    static var glassAvailable: Bool {
+    /// Liquid Glass needs macOS 26.
+    nonisolated static var glassAvailable: Bool {
         if #available(macOS 26, *) {
             return true
         }
         return false
     }
 
-    /// The window style in use: the setting, or Standard where Liquid Glass isn't available.
-    var effectiveWindowStyle: WindowStyle {
-        Self.glassAvailable ? windowStyle : .standard
+    /// The look in use: the setting, or Gallery where Liquid Glass isn't available.
+    var look: WindowStyle {
+        windowStyle == .glass && !Self.glassAvailable ? .gallery : windowStyle
     }
 
-    var isGlass: Bool { effectiveWindowStyle == .glass }
+    var isGlass: Bool { look == .glass }
 
     /// Watch the music folders and pick up added, removed or changed songs on their own.
     var watchFolder: Bool {
@@ -231,6 +269,7 @@ final class AppSettings {
     private enum Keys {
         static let appearance = "appearance"
         static let windowStyle = "windowStyle"
+        static let glassColor = "glassColor"
         static let accent = "accent"
         static let themeButton = "showThemeButton"
         static let folderLayout = "folderLayout"
@@ -254,7 +293,8 @@ final class AppSettings {
     init() {
         let stored = AppDefaults.store
         appearance = AppearanceMode(rawValue: stored.string(forKey: Keys.appearance) ?? "") ?? .system
-        windowStyle = WindowStyle(rawValue: stored.string(forKey: Keys.windowStyle) ?? "") ?? .glass
+        windowStyle = WindowStyle(saved: stored.string(forKey: Keys.windowStyle)) ?? .glass
+        glassColor = GlassColor(rawValue: stored.string(forKey: Keys.glassColor) ?? "") ?? .wallpaper
         accent = AccentStyle(rawValue: stored.string(forKey: Keys.accent) ?? "") ?? .silver
         showThemeButton = stored.object(forKey: Keys.themeButton) as? Bool ?? true
         folderLayout = FolderLayout(rawValue: stored.string(forKey: Keys.folderLayout) ?? "") ?? .grid

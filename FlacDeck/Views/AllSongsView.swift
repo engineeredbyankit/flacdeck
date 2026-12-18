@@ -16,7 +16,7 @@ struct AllSongsView: View {
             PageHeader(title: "All Songs", subtitle: Self.summary(library.tracks)) {
                 PlayShuffleButtons(tracks: library.tracks, context: .allSongs)
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             SongTableView(
                 tracks: library.tracks,
                 version: library.tracksVersion,
@@ -31,7 +31,7 @@ struct AllSongsView: View {
                 },
                 makeMenu: menuItems(for:)
             )
-            .padding(.horizontal, 28)
+            .padding(.horizontal, settings.look.page.side - 12)
         }
         .playerBarInset()
         .navigationTitle("All Songs")
@@ -104,10 +104,10 @@ struct SearchResultsView: View {
             PageHeader(title: "Search", subtitle: results.count == 1 ? "1 song" : "\(results.count.formatted()) songs") {
                 PlayShuffleButtons(tracks: results, context: .search)
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             if results.isEmpty {
                 ContentUnavailableView.search(text: query)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: $selection) {
                     ForEach(results) { track in

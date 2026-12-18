@@ -44,6 +44,7 @@ struct ArtistList: View {
     let open: (Artist) -> Void
     @Environment(LibraryModel.self) private var library
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
     /// Kept while an artist is open, so Back returns to the same search.
     @State private var query = ""
 
@@ -59,42 +60,67 @@ struct ArtistList: View {
                     FilterField(prompt: "Search artists", text: $query)
                 }
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             if all.isEmpty {
                 ContentUnavailableView("No artists yet", systemImage: "music.mic",
                                        description: Text("Songs show up here by artist once their tags name one."))
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if artists.isEmpty {
                 ContentUnavailableView.search(text: query)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
-                    ForEach(artists) { artist in
-                        Button {
-                            open(artist)
-                        } label: {
-                            ArtistRow(artist: artist)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            let tracks = library.tracks(ids: artist.trackIDs)
-                            Button("Play") {
-                                player.play(tracks, startAt: 0, shuffled: false, context: .artist(artist.id))
-                            }
-                            Button("Shuffle") {
-                                player.shufflePlay(tracks, context: .artist(artist.id))
-                            }
-                            Divider()
-                            SongMenu(tracks: tracks)
+                switch settings.look {
+                case .glass:
+                    List {
+                        ForEach(artists) { artist in
+                            button(artist) { ArtistRow(artist: $0) }
                         }
                     }
+                    .clearScrollBackground()
+                    .padding(.horizontal, 20)
+                case .gallery:
+                    grid(artists) { GalleryArtistTile(artist: $0) }
+                case .studio:
+                    grid(artists) { StudioArtistTile(artist: $0) }
                 }
-                .clearScrollBackground()
-                .padding(.horizontal, 20)
             }
         }
         .playerBarInset()
         .navigationTitle("Artists")
+    }
+
+    private func grid<Tile: View>(_ artists: [Artist], @ViewBuilder tile: @escaping (Artist) -> Tile) -> some View {
+        ScrollView {
+            TileGrid {
+                ForEach(artists) { artist in
+                    button(artist, label: tile)
+                }
+            }
+            .pageEdges()
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+        }
+        .clearScrollBackground()
+    }
+
+    private func button<Content: View>(_ artist: Artist, @ViewBuilder label: (Artist) -> Content) -> some View {
+        Button {
+            open(artist)
+        } label: {
+            label(artist)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            let tracks = library.tracks(ids: artist.trackIDs)
+            Button("Play") {
+                player.play(tracks, startAt: 0, shuffled: false, context: .artist(artist.id))
+            }
+            Button("Shuffle") {
+                player.shufflePlay(tracks, context: .artist(artist.id))
+            }
+            Divider()
+            SongMenu(tracks: tracks)
+        }
     }
 }
 
@@ -143,7 +169,7 @@ struct ArtistDetailView: View {
             let palette = Palette(scheme, glass: settings.isGlass)
             VStack(alignment: .leading, spacing: 16) {
                 BackButton(title: "Artists")
-                    .padding(.horizontal, 40)
+                    .pageEdges()
                 HStack(alignment: .center, spacing: 20) {
                     ArtworkView(track: artist.coverTrackID.flatMap { library.track(id: $0) }, size: 96, cornerRadius: 48)
                         .tileShadow(scheme)
@@ -151,13 +177,13 @@ struct ArtistDetailView: View {
                         PlayShuffleButtons(tracks: tracks, context: .artist(artist.id))
                     }
                 }
-                .padding(.horizontal, 40)
+                .pageEdges()
                 if !albums.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Albums")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(palette.text)
-                            .padding(.horizontal, 40)
+                            .pageEdges()
                         ScrollView(.horizontal) {
                             LazyHStack(alignment: .top, spacing: 18) {
                                 ForEach(albums) { album in
@@ -165,7 +191,7 @@ struct ArtistDetailView: View {
                                         .frame(width: 132)
                                 }
                             }
-                            .padding(.horizontal, 40)
+                            .pageEdges()
                             .padding(.vertical, 4)
                         }
                         .scrollIndicators(.hidden)
@@ -175,7 +201,7 @@ struct ArtistDetailView: View {
                 Text("Songs")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(palette.text)
-                    .padding(.horizontal, 40)
+                    .pageEdges()
                 SongList(tracks: tracks, context: .artist(artist.id), showsAlbum: true, selection: $selection)
             }
             .playerBarInset()

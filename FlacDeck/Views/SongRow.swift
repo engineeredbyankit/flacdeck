@@ -52,7 +52,7 @@ struct SongRow: View {
                     .foregroundStyle(palette.secondaryText)
                     .help("On a drive that isn't connected")
             }
-            FormatChip(text: track.formatSummary, small: true)
+            FormatLabel(track: track)
             Text(Format.time(track.duration))
                 .font(.system(size: 12))
                 .monospacedDigit()

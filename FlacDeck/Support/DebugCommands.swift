@@ -116,6 +116,7 @@ final class DebugCommands {
             case "albums": app.ui.sidebar = .albums
             case "artists": app.ui.sidebar = .artists
             case "now": app.ui.showNowPlaying = true
+            case "playlists": app.ui.sidebar = .playlists
             default: app.ui.sidebar = .folders
             }
         case "album":
@@ -217,7 +218,18 @@ final class DebugCommands {
         case "theme":
             app.settings.appearance = AppearanceMode(rawValue: argument) ?? .system
         case "style":
-            app.settings.windowStyle = WindowStyle(rawValue: argument) ?? .glass
+            app.settings.windowStyle = WindowStyle(saved: argument) ?? .glass
+        case "glasscolor":
+            app.settings.glassColor = GlassColor(rawValue: argument) ?? .wallpaper
+        case "type":
+            // type <text>: what's in the search field.
+            app.ui.searchText = argument
+        case "size":
+            // size <width> <height>: the main window.
+            let numbers = argument.split(separator: " ").compactMap { Double($0) }
+            if numbers.count == 2 {
+                MainWindow.resizeForDebug(to: NSSize(width: numbers[0], height: numbers[1]))
+            }
         case "layout":
             app.settings.folderLayout = FolderLayout(rawValue: argument) ?? .grid
         case "scrolltest":

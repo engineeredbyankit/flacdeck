@@ -139,14 +139,20 @@ private struct GeneralSettings: View {
         @Bindable var updates = updates
         let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 20) {
-            SettingRow(title: "Appearance", help: "Dark is pure black. Light is silver, like the icon.") {
+            SettingRow(title: "Appearance", help: "Every look has a dark and a light version.") {
                 SegmentedChoice(selection: $settings.appearance, options: AppearanceMode.allCases.map {
                     ChoiceOption(value: $0, title: $0.title)
                 }, metal: true)
             }
-            if AppSettings.glassAvailable {
-                SettingRow(title: "Window style", help: "Liquid Glass lets the desktop show through the window, in light and dark mode. Standard is solid.") {
-                    SegmentedChoice(selection: $settings.windowStyle, options: WindowStyle.allCases.map {
+            SettingRow(title: "Look", help: AppSettings.glassAvailable
+                ? "Liquid Glass lets your desktop shine through. Gallery has the player on the left, Studio on the right, and both are solid."
+                : "Gallery has the player on the left, Studio on the right. Liquid Glass needs macOS 26.") {
+                SegmentedChoice(selection: Binding(get: { settings.look }, set: { settings.windowStyle = $0 }),
+                                options: WindowStyle.available.map { ChoiceOption(value: $0, title: $0.title) }, metal: true)
+            }
+            if settings.isGlass {
+                SettingRow(title: "Glass color", help: "Your wallpaper is calm and stays the same. The playing song changes with every cover.") {
+                    SegmentedChoice(selection: $settings.glassColor, options: GlassColor.allCases.map {
                         ChoiceOption(value: $0, title: $0.title)
                     }, metal: true)
                 }

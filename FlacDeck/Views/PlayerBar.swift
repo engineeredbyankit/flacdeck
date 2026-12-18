@@ -149,22 +149,7 @@ struct PlayerBar: View {
     }
 }
 
-extension View {
-    /// The player bar floating at the bottom of a page, and the window's toolbar buttons at
-    /// its top. Pages show their own big title, so the toolbar doesn't repeat it.
-    func playerBarInset() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            PlayerBar()
-                .frame(maxWidth: 860)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-        }
-        .hidesToolbarTitle()
-        .mainToolbar()
-    }
-}
-
-/// The bar's surface: Liquid Glass with that window style (macOS 26 and later), otherwise a
+/// The bar's surface: Liquid Glass with that look (macOS 26 and later), otherwise a
 /// frosted panel in the theme's colors with a thin outline and a soft shadow.
 struct BarBackground: ViewModifier {
     var cornerRadius: CGFloat = 20

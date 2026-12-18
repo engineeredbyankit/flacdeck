@@ -124,6 +124,13 @@ enum MainWindow {
     }
 
     #if DEBUG
+    /// Debug command `size`.
+    static func resizeForDebug(to size: NSSize) {
+        guard let window = windows.allObjects.first else { return }
+        window.setContentSize(size)
+        DebugLog.log("size: asked \(Int(size.width))x\(Int(size.height)), window \(Int(window.frame.width))x\(Int(window.frame.height))")
+    }
+
     /// Debug command `window mini`: opens the mini player, as the toolbar button does.
     static func openMiniForDebug() {
         openWindow?(id: "mini")

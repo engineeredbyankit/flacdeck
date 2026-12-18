@@ -88,7 +88,7 @@ struct PlaylistView: View {
                 .tileShadow(scheme)
             VStack(alignment: .leading, spacing: 4) {
                 Text(playlist.name)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: settings.look.page.titleSize, weight: .bold))
                     .tracking(-0.4)
                     .foregroundStyle(palette.text)
                     .lineLimit(2)
@@ -129,7 +129,6 @@ struct PlaylistView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, 6)
         .padding(.bottom, 16)
         .overlay(alignment: .bottomLeading) {
             if tracks.isEmpty {

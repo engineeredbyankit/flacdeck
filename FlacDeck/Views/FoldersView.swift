@@ -89,7 +89,7 @@ struct FolderContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             if !isRoot {
                 BackButton(title: backTitle)
-                    .padding(.horizontal, 40)
+                    .pageEdges()
             }
             PageHeader(title: isRoot ? "Folders" : folder.name, subtitle: subtitle) {
                 HStack(spacing: 10) {
@@ -103,7 +103,7 @@ struct FolderContentView: View {
                     PlayShuffleButtons(tracks: library.allSongs(under: folder), context: .folder(folder.path))
                 }
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             folderList(songs)
         }
         .playerBarInset()
@@ -117,8 +117,7 @@ struct FolderContentView: View {
                 if !folder.children.isEmpty {
                     Section {
                         if settings.folderLayout == .grid {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 20, alignment: .top)],
-                                      alignment: .leading, spacing: 24) {
+                            TileGrid {
                                 ForEach(folder.children) { child in
                                     Button {
                                         open(child)
@@ -237,7 +236,7 @@ struct FolderTile: View {
         let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 9) {
             GeometryReader { geometry in
-                FolderCover(folder: folder, side: geometry.size.width, cornerRadius: 10)
+                FolderCover(folder: folder, side: geometry.size.width, cornerRadius: settings.look.page.coverRadius)
             }
             .aspectRatio(1, contentMode: .fit)
             .tileShadow(scheme)
@@ -338,7 +337,7 @@ struct FolderUnavailableView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let backTitle {
                 BackButton(title: backTitle)
-                    .padding(.horizontal, 40)
+                    .pageEdges()
             }
             ContentUnavailableView {
                 Label(folder.state == .noAccess ? "FlacDeck can't read “\(folder.name)”" : "“\(folder.name)” isn't connected",

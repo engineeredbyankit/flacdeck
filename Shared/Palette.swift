@@ -108,15 +108,18 @@ struct Palette {
         isDark ? .white : Color(hex: 0x111214)
     }
 
-    /// The window behind everything in Standard style.
-    var windowTop: Color { isDark ? .black : Color(hex: 0xFAFAFB) }
-    var windowBottom: Color { isDark ? .black : Color(hex: 0xECEDF0) }
+    /// The window behind everything in the solid looks, Gallery and Studio: charcoal or white.
+    var windowTop: Color { isDark ? Color(hex: 0x131417) : Color(hex: 0xFCFCFD) }
+    var windowBottom: Color { isDark ? Color(hex: 0x131417) : Color(hex: 0xF8F8FA) }
+
+    /// A panel, card or field on that window.
+    var panel: Color { isDark ? Color(hex: 0x1E2025) : Color(hex: 0xEEF0F3) }
 
     var windowBackground: LinearGradient {
         LinearGradient(colors: [windowTop, windowBottom], startPoint: .top, endPoint: .bottom)
     }
 
-    /// The floating player bar and the mini player in Standard style.
+    /// The floating player bar and the mini player in the solid looks.
     var bar: Color {
         isDark ? Color(hex: 0x18181B, opacity: 0.86) : Color.white.opacity(0.86)
     }

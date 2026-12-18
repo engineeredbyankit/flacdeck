@@ -575,6 +575,26 @@ struct FormatChip: View {
     }
 }
 
+/// A song's format in a list: in an outline when it's hi-res, so those stand out, else plain grey.
+struct FormatLabel: View {
+    let track: Track
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if track.isHiRes {
+            FormatChip(text: track.formatSummary, small: true)
+        } else {
+            Text(track.formatSummary)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette(scheme, glass: settings.isGlass).secondaryText)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6)
+        }
+    }
+}
+
 /// The format chip for the playing song, with what the output does in its tooltip.
 struct PlayingFormatChip: View {
     let track: Track
@@ -643,7 +663,7 @@ struct PageHeader<Trailing: View>: View {
         HStack(alignment: .bottom, spacing: 24) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: settings.look.page.titleSize, weight: .bold))
                     .tracking(-0.4)
                     .lineLimit(1)
                 if !subtitle.isEmpty {

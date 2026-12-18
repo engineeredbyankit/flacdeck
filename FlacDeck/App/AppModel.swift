@@ -11,6 +11,8 @@ nonisolated enum SidebarItem: Hashable, Sendable {
     case artists
     case allSongs
     case favorites
+    /// Every playlist as a page of its own (Gallery and Studio).
+    case playlists
     case playlist(Int64)
 }
 
@@ -49,6 +51,14 @@ final class UIState {
             }
         }
     }
+    /// What's typed in the search field. While there's something, the results take the page's place.
+    var searchText = ""
+    var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Follows isSearching, set by RootView.
+    var showsSearchResults = false
+    /// The playlist being renamed or deleted. RootView asks.
+    var renamingPlaylist: Int64?
+    var deletingPlaylist: Int64?
     /// Bumped to move keyboard focus to the search field.
     var searchFocusRequest = 0
     /// Bumped to scroll the song lists to the playing song. Use `requestReveal()`.

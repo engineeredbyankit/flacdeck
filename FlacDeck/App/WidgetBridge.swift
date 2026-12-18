@@ -109,7 +109,7 @@ final class WidgetBridge {
             isPlaying: player.isPlaying,
             hasCover: false,
             path: track?.path ?? "",
-            style: settings.effectiveWindowStyle.rawValue,
+            style: settings.isGlass ? "glass" : "standard",
             appearance: settings.appearance.rawValue,
             accentDark: accent.onDark.hex,
             accentLight: accent.onLight.hex,
