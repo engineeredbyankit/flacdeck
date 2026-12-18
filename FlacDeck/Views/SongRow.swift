@@ -16,9 +16,9 @@ struct SongRow: View {
         let isCurrent = player.currentTrack?.path == track.path
         // A song on a drive that isn't connected (in a playlist or the queue) shows greyed out.
         let isAvailable = library.isAvailable(track)
-        // Studio: in lists without numbers the covers line up with the page's title, and the
-        // playing song has its speaker on the cover.
-        let speakerOnCover = number == nil && settings.look == .studio
+        // In lists without numbers the covers line up with the page's title, and the playing song
+        // has its speaker on the cover.
+        let speakerOnCover = number == nil
         HStack(spacing: 12) {
             if !speakerOnCover {
                 ZStack(alignment: .trailing) {

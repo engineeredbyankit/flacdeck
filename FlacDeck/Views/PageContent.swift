@@ -88,6 +88,7 @@ private struct PageEdges: ViewModifier {
 /// player and those buttons in their shells, always there.
 private struct PageFrame: ViewModifier {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let top = settings.look.page.top
@@ -99,6 +100,17 @@ private struct PageFrame: ViewModifier {
                         .frame(maxWidth: 860)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity)
+                        // The page fades out behind the bar, so nothing peeks out below it.
+                        .background {
+                            let edge: Color = scheme == .dark ? .black : Color(hex: 0xF4F5F7)
+                            LinearGradient(stops: [
+                                .init(color: edge.opacity(0), location: 0),
+                                .init(color: edge.opacity(0.25), location: 0.4),
+                                .init(color: edge.opacity(0.94), location: 0.82),
+                            ], startPoint: .top, endPoint: .bottom)
+                            .allowsHitTesting(false)
+                        }
                 }
                 .hidesToolbarTitle()
                 .mainToolbar()

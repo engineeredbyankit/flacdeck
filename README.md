@@ -44,7 +44,7 @@ It plays FLAC, ALAC, MP3, AAC, WAV and AIFF, and also Opus, Ogg Vorbis, Monkey's
 
 ## What's new in 1.4
 
-- Three looks: Liquid Glass, Gallery and Studio. Pick one in Settings → General, in dark or light.
+- Three looks: Liquid Glass, Gallery and Studio. Pick one in Settings → Appearance, in dark or light.
 - Liquid Glass takes its color from your wallpaper, or from the playing song.
 - A new Home with the last song big at the top, and a new Now Playing with bigger lyrics and Up Next.
 - Only hi-res songs have the box around their format in All Songs, so you spot them right away.

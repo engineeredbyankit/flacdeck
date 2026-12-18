@@ -4,8 +4,8 @@ What changed in each version of FlacDeck. The DMGs are on the [Releases](https:/
 
 ## 1.4 (2026-12-19)
 
-- Three looks to pick from in Settings → General, each with its own layout, in dark and light. Switching takes effect right away
-- Liquid Glass (macOS 26 and later, the default there): nearly black with the colors of your wallpaper, or of the playing song if you pick that in Settings → Glass color. A new Home with the last song big at the top, and a new Now Playing with bigger lyrics and Up Next in a silver card
+- Three looks to pick from in the new Settings → Appearance, each with its own layout, in dark and light. Switching takes effect right away
+- Liquid Glass (macOS 26 and later, the default there): nearly black with the colors of your wallpaper, or of the playing song if you pick that under Glass color. A new Home with the last song big at the top, and a new Now Playing with bigger lyrics and Up Next in a silver card
 - Gallery (the default before macOS 26, and in place of Standard): the player and Up Next in a panel on the left, the sections as tabs along the top, and big covers
 - Studio: small section icons on the left, and the cover, controls and Up Next always on the right
 - A Playlists page with every playlist as a cover, in Gallery and Studio
