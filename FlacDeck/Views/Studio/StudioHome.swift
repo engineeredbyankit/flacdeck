@@ -31,7 +31,9 @@ struct StudioHome: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageHeader(title: "Home", subtitle: content.libraryLine) {
+                    // On top of each other, so the title is as high as on every other page.
+                    ZStack(alignment: .topTrailing) {
+                        PageHeader(title: "Home", subtitle: content.libraryLine)
                         if summary.weekSeconds > 0 {
                             WeekSummary(summary: summary)
                                 .fixedSize()
