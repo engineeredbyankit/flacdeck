@@ -118,8 +118,14 @@ struct LyricsPanel: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The size of synced lyrics. Plain ones and the space between lines go with it.
+    @Entry var lyricSize: CGFloat = 22
+}
+
 struct LyricsLines: View {
     let lyrics: Lyrics
+    @Environment(\.lyricSize) private var size
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
@@ -129,10 +135,10 @@ struct LyricsLines: View {
         let current = lyrics.index(at: player.position + 0.25)
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: lyrics.synced ? 14 : 8) {
+                VStack(alignment: .leading, spacing: (lyrics.synced ? 14 : 8) * size / 22) {
                     ForEach(lyrics.lines) { line in
                         Text(line.text.isEmpty ? "♪" : line.text)
-                            .font(lyrics.synced ? .system(size: 22, weight: .bold) : .system(size: 17, weight: .semibold))
+                            .font(lyrics.synced ? .system(size: size, weight: .bold) : .system(size: size * 17 / 22, weight: .semibold))
                             .tracking(-0.25)
                             .foregroundStyle(style(for: line, current: current))
                             // The sung line grows a little, without moving the others.

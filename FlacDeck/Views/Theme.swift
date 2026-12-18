@@ -560,6 +560,7 @@ struct FormatChip: View {
 
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
+        let orange = settings.look == .studio ? StudioColors(scheme).warning : .orange
         Text(text)
             .font(.system(size: small ? 10 : 11, weight: .bold))
             .tracking(0.2)
@@ -567,10 +568,10 @@ struct FormatChip: View {
             .fixedSize()
             .padding(.horizontal, small ? 6 : 7)
             .padding(.vertical, small ? 2 : 3)
-            .foregroundStyle(warning ? Color.orange : palette.text)
+            .foregroundStyle(warning ? orange : palette.text)
             .overlay {
                 RoundedRectangle(cornerRadius: small ? 5 : 6, style: .continuous)
-                    .strokeBorder(warning ? Color.orange.opacity(0.7) : palette.chipBorder, lineWidth: 1)
+                    .strokeBorder(warning ? orange.opacity(0.7) : palette.chipBorder, lineWidth: 1)
             }
     }
 }
@@ -796,6 +797,8 @@ struct CapsuleButtonStyle: ButtonStyle {
         let palette = Palette(scheme, glass: settings.isGlass)
         configuration.label
             .font(.system(size: 13))
+            // Never "Shuf…": a long title beside the buttons gets shorter instead.
+            .fixedSize()
             .foregroundStyle(palette.text)
             .padding(.horizontal, 12)
             .frame(height: 30)

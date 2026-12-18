@@ -36,7 +36,7 @@ struct QualityLine: View {
     var body: some View {
         HStack(spacing: 9) {
             PlayingFormatChip(track: track)
-            Text(note)
+            Text(Self.note(for: track, player: player))
                 .font(.system(size: 12))
                 .foregroundStyle(player.rateNote == nil || player.switchingToRate != nil
                     ? Palette(scheme, glass: settings.isGlass).secondaryText : Color.orange)
@@ -45,7 +45,8 @@ struct QualityLine: View {
         .help(player.outputName.isEmpty ? "" : "Output: \(player.outputName)")
     }
 
-    private var note: String {
+    /// What the output does with the song. Studio shows it on its own, with the chip elsewhere.
+    static func note(for track: Track, player: PlayerController) -> String {
         // The short pause before a song at another sample rate: the output is changing rate.
         if let rate = player.switchingToRate {
             return "Switching to \(Format.sampleRate(rate))…"
@@ -57,7 +58,7 @@ struct QualityLine: View {
             return player.outputName.isEmpty ? "" : player.outputName
         }
         let rate = Format.sampleRate(player.outputSampleRate)
-        let output = Self.heardBits(song: track.bitDepth, output: player.outputBits).map { "\($0)-bit \(rate)" } ?? rate
+        let output = heardBits(song: track.bitDepth, output: player.outputBits).map { "\($0)-bit \(rate)" } ?? rate
         // With ReplayGain on, the note says what it does, and never "bit-perfect".
         if player.replayGainMode != .off {
             guard let gain = player.replayGain else {
@@ -70,7 +71,7 @@ struct QualityLine: View {
             return "Plays at \(output), equalizer on"
         }
         if Int(player.outputSampleRate.rounded()) == track.sampleRate {
-            if isBitPerfectButForVolume {
+            if isBitPerfectButForVolume(track, player) {
                 return player.volumeLeavesMusicUntouched
                     ? "Bit-perfect at \(output), exclusive"
                     : "Plays at \(output), bit-perfect at 100% volume"
@@ -91,7 +92,7 @@ struct QualityLine: View {
     /// Every bit of the file reaches the output untouched, but for FlacDeck's own volume: the
     /// song's own rate (checked by the caller), enough bits, and the output to itself with no
     /// other app on it. The volume is the last condition: left to the Mac, or at 100%.
-    private var isBitPerfectButForVolume: Bool {
+    private static func isBitPerfectButForVolume(_ track: Track, _ player: PlayerController) -> Bool {
         player.isExclusive && player.sharedWith == nil
             && track.bitDepth > 0 && track.bitDepth <= 24 && player.outputBits >= track.bitDepth
     }
