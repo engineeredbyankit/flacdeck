@@ -33,7 +33,7 @@ struct NowPlayingEntry: TimelineEntry {
     let artist: String
     let isPlaying: Bool
     let coverData: Data?
-    /// Liquid Glass (see-through) or Standard (solid black or white), like FlacDeck's windows.
+    /// Liquid Glass, or solid black or white before macOS 26.
     let glass: Bool
     /// FlacDeck's light or dark choice; nil follows the Mac.
     let scheme: ColorScheme?
@@ -263,6 +263,8 @@ struct NowPlayingWidgetView: View {
                 nowPlaying
             }
         }
+        // Over a bright picture, or a dark one in light mode, the text keeps its edge.
+        .shadow(color: entry.glass && !isMonochrome ? (isDark ? .black.opacity(0.35) : .white.opacity(0.5)) : .clear, radius: 2, y: 0.5)
         .environment(\.colorScheme, scheme)
         .containerBackground(for: .widget) {
             background
@@ -352,18 +354,49 @@ struct NowPlayingWidgetView: View {
         }
     }
 
-    /// Liquid Glass shows the desktop through the widget, like FlacDeck's windows; Standard
-    /// is solid black or white.
+    /// Clear Liquid Glass with the desktop behind it: no silver and no grey, only a light shade
+    /// that keeps the text readable, and a bright edge where the glass catches the light.
+    /// Before macOS 26 it's solid black or white.
     @ViewBuilder
     private var background: some View {
         if entry.glass {
-            Rectangle()
-                .fill(.ultraThinMaterial)
+            ZStack {
+                clearGlass
+                LinearGradient(colors: isDark
+                    ? [.black.opacity(0.12), .black.opacity(0.30)]
+                    : [.white.opacity(0.42), .white.opacity(0.26)], startPoint: .top, endPoint: .bottom)
+                ContainerRelativeShape()
+                    .strokeBorder(rim, lineWidth: 1)
+            }
         } else if isDark {
             Color.black
         } else {
             LinearGradient(colors: [.white, Color(hex: 0xF0F1F3)], startPoint: .top, endPoint: .bottom)
         }
+    }
+
+    @ViewBuilder
+    private var clearGlass: some View {
+        if #available(macOS 26, *) {
+            Color.clear
+                .glassEffect(.clear, in: ContainerRelativeShape())
+        }
+    }
+
+    /// The light on the edge of a piece of glass: bright at the top left, a glint at the bottom right.
+    private var rim: LinearGradient {
+        LinearGradient(stops: [
+            .init(color: .white.opacity(isDark ? 0.55 : 0.95), location: 0),
+            .init(color: .white.opacity(isDark ? 0.10 : 0.35), location: 0.4),
+            .init(color: .white.opacity(isDark ? 0.06 : 0.25), location: 0.7),
+            .init(color: .white.opacity(isDark ? 0.32 : 0.80), location: 1),
+        ], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// A button or playlist on the glass: a little clearer than what's around it.
+    private var pane: Color {
+        guard entry.glass else { return palette.field }
+        return isDark ? .white.opacity(0.14) : .white.opacity(0.45)
     }
 
     private func songText(titleLines: Int, small: Bool = false, showsPlaylist: Bool = false) -> some View {
@@ -455,7 +488,7 @@ struct NowPlayingWidgetView: View {
         }
     }
 
-    /// A filled circle in the song's color. In the monochrome style everything turns one
+    /// A round button. In the monochrome style everything turns one
     /// color, so there it's an outlined circle, or the icon would vanish into its circle.
     @ViewBuilder
     private func playIcon(size: CGFloat) -> some View {
@@ -465,6 +498,15 @@ struct NowPlayingWidgetView: View {
             symbol
                 .frame(width: size, height: size)
                 .overlay(Circle().strokeBorder(lineWidth: 1.5))
+        } else if entry.glass {
+            // A drop of glass, in the song's color with From the cover.
+            symbol
+                .foregroundStyle(entry.coverAccent ? (isDark ? Color.black : .white) : primary)
+                .offset(x: entry.isPlaying ? 0 : size * 0.035)
+                .frame(width: size, height: size)
+                .background(Circle().fill(entry.coverAccent ? AnyShapeStyle(accent) : AnyShapeStyle(isDark ? Color.white.opacity(0.22) : .white.opacity(0.60))))
+                .overlay(Circle().strokeBorder(rim, lineWidth: 1))
+                .contentShape(Circle())
         } else {
             MetalDisc(diameter: size,
                       symbol: entry.isPlaying ? "pause.fill" : "play.fill",
@@ -478,7 +520,8 @@ struct NowPlayingWidgetView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(primary)
                 .frame(width: 28, height: 28)
-                .background(Circle().fill(palette.field))
+                .background(Circle().fill(pane))
+                .overlay(Circle().strokeBorder(rim, lineWidth: entry.glass ? 0.75 : 0))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -546,12 +589,13 @@ struct NowPlayingWidgetView: View {
         .lineLimit(1)
     }
 
-    /// The played part of the bar: the app's silver in dark, graphite in light, or the
+    /// The played part of the bar: white on dark glass, silver in dark, graphite in light, or the
     /// song's color with From the cover.
     private var barColor: Color {
         if entry.coverAccent {
             return accent
         }
+        if entry.glass, isDark { return .white }
         return isDark ? Color(hex: 0xE9EBEF) : Color(hex: 0x2A2D32)
     }
 
@@ -657,10 +701,14 @@ struct NowPlayingWidgetView: View {
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: family == .systemSmall ? 22 : 28, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(palette.field))
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(pane))
             .overlay {
+                if entry.glass, !playing {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(rim, lineWidth: 0.75)
+                }
                 if playing {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(accent.opacity(0.8), lineWidth: 1.5)
                 }
             }

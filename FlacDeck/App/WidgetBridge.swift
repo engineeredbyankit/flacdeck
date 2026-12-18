@@ -10,7 +10,8 @@ nonisolated struct WidgetPayload: Codable, Equatable, Sendable {
     var isPlaying: Bool
     var hasCover: Bool
     var path: String
-    /// "glass" or "standard", like FlacDeck's windows ("standard" before macOS 26).
+    /// "glass", or "standard" before macOS 26. The widget is Liquid Glass with every look: it
+    /// lies on the desktop, not in a FlacDeck window.
     var style: String
     /// "system", "light" or "dark", like FlacDeck's windows.
     var appearance: String
@@ -109,7 +110,7 @@ final class WidgetBridge {
             isPlaying: player.isPlaying,
             hasCover: false,
             path: track?.path ?? "",
-            style: settings.isGlass ? "glass" : "standard",
+            style: AppSettings.glassAvailable ? "glass" : "standard",
             appearance: settings.appearance.rawValue,
             accentDark: accent.onDark.hex,
             accentLight: accent.onLight.hex,
