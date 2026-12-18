@@ -144,6 +144,8 @@ nonisolated final class ArtworkStore: @unchecked Sendable {
                 if let picture = (try? FLACMetadata.read(from: track.url, includePictures: true))?.frontCover {
                     return picture.data
                 }
+            } else if ExtraFormats.contains(track.url), let picture = ExtraTags.read(from: track.url, includePictures: true)?.frontCover {
+                return picture.data
             } else if let data = await AVTagReader.artwork(url: track.url) {
                 return data
             }

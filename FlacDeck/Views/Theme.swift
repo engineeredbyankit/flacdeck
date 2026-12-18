@@ -543,7 +543,9 @@ struct VolumeBar: View {
             }
         }
         .foregroundStyle(palette.secondaryText)
-        .help("Volume. 100% plays the file untouched.")
+        .help(player.usesOutputVolume
+            ? "Volume. 100% plays the file untouched."
+            : "FlacDeck's own volume (the Mac can't set this output's). 100% plays the file untouched. Below that, the music is dithered to the output's bit depth.")
     }
 }
 

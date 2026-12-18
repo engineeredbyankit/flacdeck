@@ -14,6 +14,12 @@ nonisolated struct PlaybackItem: Sendable, Equatable {
     let name: String
     /// The song's own bit depth (0 for MP3 and AAC), for the note when the output has fewer bits.
     var bitDepth = 0
+    /// The part of the file to play, for a song of a CUE sheet.
+    var cue: CuePart?
+    /// For crossfade, nil when the song's tags don't say.
+    var place: AlbumPlace?
+    /// What FlacDeck measured, for a song without ReplayGain tags.
+    var scanned: ReplayGain?
 }
 
 nonisolated protocol PlaybackItemProvider: AnyObject {
@@ -48,6 +54,15 @@ nonisolated struct EngineStatus: Sendable, Equatable {
     var sharedWith: String?
     /// Set when the output can't play the song untouched (rate, bit depth or exclusive mode), with the reason.
     var rateNote: String?
+    /// The rate the output is being switched to right now, for "Switching to 96 kHz…". Nil
+    /// the rest of the time.
+    var switchingToRate: Double?
+    /// ReplayGain is on (Settings → Playback), and what it does to the song: nil when the song
+    /// has no ReplayGain tags and plays as it is.
+    var replayGainMode = ReplayGainMode.off
+    var replayGain: ReplayGain.Applied?
+    /// The equalizer is on and changes the music.
+    var isEqualized = false
 }
 
 /// Why the output can't do what a song needs.
@@ -67,11 +82,21 @@ nonisolated final class EngineTrack: @unchecked Sendable {
     let item: PlaybackItem
     let decoder: AudioDecoder
     let startFrame: Int64
+    /// What ReplayGain does to it, nil when that's off or the file has no tags for it.
+    let replayGain: ReplayGain.Applied?
+    let gain: SongGain
+    /// The song before it, fading out over its start.
+    var fade: Crossfade?
+    /// The frame where the next song starts fading in, decided for `fadeVersion` of what's next.
+    var fadeAt = Int64.max
+    var fadeVersion = -1
 
-    init(item: PlaybackItem, decoder: AudioDecoder, startFrame: Int64) {
+    init(item: PlaybackItem, decoder: AudioDecoder, startFrame: Int64, replayGain: ReplayGain.Applied?, factor: Float? = nil) {
         self.item = item
         self.decoder = decoder
         self.startFrame = startFrame
+        self.replayGain = replayGain
+        gain = SongGain(factor ?? replayGain?.factor ?? 1)
     }
 }
 
@@ -82,6 +107,9 @@ nonisolated struct EngineSegment {
     let fileStart: Int64
     let sampleRate: Double
     let lengthFrames: Int64
+    var replayGain: ReplayGain.Applied?
+    /// The song before it was cut off here to fade out over this one.
+    var fadedTail: FadedTail?
 }
 
 /// The next song needs a different sample rate, so it waits until the current one has played out.
@@ -122,6 +150,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private var deviceName = ""
     /// Why the output isn't at the current song's rate, and the rate it runs at instead.
     private var rateLimit: (limit: OutputLimit, songRate: Double, outputRate: Double)?
+    /// The rate the output is being switched to, from the moment FlacDeck asks for it until
+    /// the song starts (startPlayback). The pause in between is the DAC changing rate.
+    private var switchingToRate: Double?
     /// Bits the output keeps now, and why it doesn't keep more.
     private var outputBits = 0
     private var bitsLimit: OutputLimit?
@@ -131,6 +162,10 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private var rateChangeSilence: Double = 0
     /// The device FlacDeck has to itself (hog mode), 0 when none.
     private var hoggedDevice: AudioDeviceID = 0
+    /// It was the Mac's output when FlacDeck took it, so macOS points the Mac's output back to it after.
+    private var hoggedWasMacOutput = false
+    /// The output picked in FlacDeck, nil to play through the Mac's output.
+    private var chosenOutputUID: String?
     /// Why exclusive mode isn't on for this output right now.
     private var exclusiveNote: String?
     /// Other apps playing through the output, checked about once a second while playing.
@@ -144,6 +179,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private var latencyFrames: Int64 = 0
     /// The listener's volume (control queue), kept for each new audio graph.
     private var volume: Float = 1
+    /// Settings → Equalizer, kept for each new audio graph.
+    private var equalizer = EqualizerSettings()
     private var lastStartedEntry: UUID?
     private var pausedAt: (item: PlaybackItem, frame: Int64)?
     private var drainedSince: DispatchTime?
@@ -174,6 +211,14 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private var pending: EnginePendingSwitch?
     private var endOfStream: Int64?
     private var generation = 0
+    /// Settings → Playback → ReplayGain, for the songs opened from now on.
+    private var replayGainMode = ReplayGainMode.off
+    /// Settings → Playback → Crossfade, in seconds. 0 is off.
+    private var crossfade: Double = 0
+    /// Counts changes to what plays next, so a fade decided on before one is decided again.
+    private var upcomingVersion = 0
+    /// Set with `needsNextAfter`: that song faded out too early, so the rest of it comes first.
+    private var resumeTail: FadedTail?
 
     private let wake = DispatchSemaphore(value: 0)
     private let statusLock = NSLock()
@@ -239,6 +284,15 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         }
     }
 
+    /// Settings → Equalizer. Heard right away.
+    func setEqualizer(_ settings: EqualizerSettings) {
+        control.async {
+            self.equalizer = settings
+            self.renderContext?.setEqualizer(settings)
+            self.publishStatus()
+        }
+    }
+
     /// Stops playback, gives the output back (exclusive mode) and puts every output back at the
     /// sample rate and bit depth it had before FlacDeck changed them.
     func shutdown() {
@@ -248,11 +302,80 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         }
     }
 
+    /// Plays through the output with this UID, whatever the Mac's output is, or through the Mac's
+    /// output again (nil). A song that's playing carries on there. While the picked output isn't
+    /// connected, FlacDeck uses the Mac's.
+    func setOutput(_ uid: String?) {
+        control.async {
+            guard self.chosenOutputUID != uid else { return }
+            self.chosenOutputUID = uid
+            DebugLog.log("Output picked: \(uid ?? "the Mac's output")")
+            // Nothing bound yet: the next play() picks the output.
+            guard self.deviceID != 0 else { return }
+            let held = self.holdsExclusive(self.deviceID)
+            let wasPlaying = self.wantsToPlay
+            let heard = self.audiblePosition()
+            if held {
+                // Give the output back first: until then the Mac's output points elsewhere.
+                self.fadeOutAndPause()
+                self.engine.stop()
+                self.releaseExclusive()
+            }
+            let before = self.deviceID
+            self.outputDeviceChanged(reason: "Output picked")
+            if held, self.deviceID == before, wasPlaying, let heard {
+                self.startItem(heard.item, at: .frame(heard.frame))
+            }
+        }
+    }
+
     /// Settings → Sound → Silence after a rate change. Used from the next rate change on.
     func setRateChangeSilence(_ seconds: Double) {
         control.async {
             self.rateChangeSilence = min(max(seconds, 0), 2)
         }
+    }
+
+    /// Settings → Playback → ReplayGain. The song that's playing changes right away: it's picked
+    /// up again at the same spot with its new gain, unless that's the gain it has.
+    func setReplayGain(_ mode: ReplayGainMode) {
+        control.async {
+            guard self.lock.withLock({ self.replayGainMode }) != mode else { return }
+            self.lock.withLock { self.replayGainMode = mode }
+            DebugLog.log("ReplayGain: \(mode.title)")
+            if let heard = self.audiblePosition(), let segment = self.lock.withLock({ self.segments.first }) {
+                let next = self.replayGain(for: heard.item)
+                if (next?.factor ?? 1) != (segment.replayGain?.factor ?? 1) {
+                    self.seekInternal(to: Double(heard.frame) / segment.sampleRate)
+                } else {
+                    self.lock.withLock {
+                        if !self.segments.isEmpty { self.segments[0].replayGain = next }
+                    }
+                    // The song decoded ahead still has the old gain.
+                    self.reconsiderUpcoming()
+                }
+            }
+            self.publishStatus()
+        }
+    }
+
+    /// Settings → Playback → Crossfade, in seconds (0 is off). From the next song change on.
+    func setCrossfade(_ seconds: Double) {
+        control.async {
+            let seconds = min(max(seconds, 0), 12)
+            guard self.lock.withLock({ self.crossfade }) != seconds else { return }
+            self.lock.withLock { self.crossfade = seconds }
+            self.reconsiderUpcoming()
+        }
+    }
+
+    /// What ReplayGain does to a song: its tags are read right here, from the file. One
+    /// without them uses what FlacDeck measured (Settings → Playback → Scan).
+    private func replayGain(for item: PlaybackItem) -> ReplayGain.Applied? {
+        let mode = lock.withLock { replayGainMode }
+        guard mode != .off else { return nil }
+        let tagged = ReplayGain.tagged(url: item.url, cue: item.cue)
+        return (tagged.hasGain ? tagged : item.scanned ?? tagged).applied(mode)
     }
 
     /// Settings → Sound → Exclusive mode. Takes effect right away when a song is playing.
@@ -278,7 +401,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         control.sync {
             var decoders: [WeakDecoder] = []
             do {
-                let open = self.lock.withLock { [self.current, self.pending?.track].compactMap { $0 } }
+                let open = self.lock.withLock { [self.current, self.current?.fade?.tail, self.pending?.track].compactMap { $0 } }
                 guard open.contains(where: { $0.item.url.path(percentEncoded: false).hasPrefix(prefix) }) else { return false }
                 decoders = open.map { WeakDecoder(decoder: $0.decoder) }
             }
@@ -299,6 +422,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             let status = self.status
             lines.append("engine running: \(self.engine.isRunning), wants to play: \(self.wantsToPlay)")
             lines.append("output: \(self.deviceName) at \(Format.sampleRate(status.deviceSampleRate)), stream \(Format.sampleRate(status.streamSampleRate)), \(status.outputBits)-bit, exclusive \(status.isExclusive), output unit on \(CoreAudioHAL.name(of: self.engine.outputNode.auAudioUnit.deviceID))")
+            lines.append("ReplayGain: \(status.replayGainMode.title)" + (status.replayGain.map { ", \(String(format: "%+.2f", $0.decibels)) dB\($0.isLimited ? " (limited so it doesn't clip)" : "")" } ?? ", samples as they are"))
+            lines.append("equalizer: " + (self.equalizer.isActive ? "on, \(String(format: "%.2f", self.equalizer.headroom(sampleRate: status.streamSampleRate))) dB turned down for room" : "off"))
             if let note = status.rateNote { lines.append("rate note: \(note)") }
             lines.append("latency: \(self.latencyFrames) frames")
             lines.append("position: \(String(format: "%.2f", status.position)) / \(String(format: "%.2f", status.duration))")
@@ -312,6 +437,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             }
             if let context = self.renderContext {
                 lines.append("dropout frames so far: \(context.underrunFrames.load(ordering: .relaxed))")
+                let bits = context.outputBitsForDither
+                lines.append("FlacDeck's volume: \(self.volume)" + (self.volume < 1 ? (bits > 0 ? ", dithered to \(bits)-bit" : ", no dither (the output takes floats or 32 bits, nothing is cut off)") : ", samples untouched"))
             }
             completion(lines)
         }
@@ -329,7 +456,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         fadeOutAndPause()
         let track: EngineTrack
         do {
-            let decoder = try DecoderFactory.open(item.url)
+            let decoder = try DecoderFactory.open(item)
             var frame: Int64
             switch position {
             case .seconds(let seconds): frame = Int64(seconds * decoder.sampleRate)
@@ -339,7 +466,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             if frame > 0 {
                 try decoder.seek(to: frame)
             }
-            track = EngineTrack(item: item, decoder: decoder, startFrame: frame)
+            track = EngineTrack(item: item, decoder: decoder, startFrame: frame, replayGain: replayGain(for: item))
         } catch {
             DebugLog.log("Can't open \(item.url.lastPathComponent): \(error.localizedDescription)")
             wantsToPlay = false
@@ -401,10 +528,10 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         let wasPlaying = wantsToPlay
         fadeOutAndPause()
         do {
-            let decoder = try DecoderFactory.open(item.url)
+            let decoder = try DecoderFactory.open(item)
             let frame = max(0, min(Int64(seconds * decoder.sampleRate), max(decoder.lengthFrames - 1, 0)))
             try decoder.seek(to: frame)
-            let track = EngineTrack(item: item, decoder: decoder, startFrame: frame)
+            let track = EngineTrack(item: item, decoder: decoder, startFrame: frame, replayGain: replayGain(for: item))
             if abs(decoder.sampleRate - lock.withLock({ ringRate })) > 0.5 {
                 guard prepareOutput(forRate: decoder.sampleRate) else {
                     // Paused above, so say so instead of looking like it still plays.
@@ -459,15 +586,18 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     /// The song after the current one is the wrong one now: drop it if it hasn't started.
     private func reconsiderUpcoming() {
         lock.withLock {
+            upcomingVersion += 1
             guard let ring, !segments.isEmpty else { return }
             let read = ring.framesRead
             let margin = Int64(ringRate * 0.3)
             let audibleIndex = segments.lastIndex(where: { $0.ringStart <= read }) ?? 0
             let audible = segments[audibleIndex]
+            var tail: FadedTail?
             if audibleIndex + 1 < segments.count {
                 let next = segments[audibleIndex + 1]
                 guard next.ringStart > read + margin else { return }
                 ring.truncate(to: next.ringStart)
+                tail = next.fadedTail
                 segments.removeSubrange((audibleIndex + 1)...)
             } else if current == nil {
                 // Fully decoded, and nothing (or a song at another rate) follows yet.
@@ -482,6 +612,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             endOfStream = nil
             ring.setProducerFinished(false)
             needsNextAfter = audible.item
+            resumeTail = tail
             generation += 1
         }
         wake.signal()
@@ -489,7 +620,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
 
     // MARK: Output device and graph (control queue)
 
-    /// Binds the Mac's current output, sets its sample rate for `rate` and makes sure the
+    /// Binds the output picked in FlacDeck or the Mac's current one, sets its sample rate for `rate` and makes sure the
     /// graph runs at `rate`. Returns false when there's no output at all.
     @discardableResult
     private func prepareOutput(forRate rate: Double) -> Bool {
@@ -497,7 +628,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         // FlacDeck stays where it is.
         if !holdsExclusive(deviceID) {
             let lastUID = AppDefaults.store.string(forKey: Self.lastDeviceKey)
-            guard let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID) else {
+            guard let resolved = CoreAudioHAL.resolveOutputDevice(chosenUID: chosenOutputUID, lastUsedUID: lastUID) else {
                 DebugLog.log("No output device found")
                 return false
             }
@@ -544,6 +675,18 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         configureBitDepth(others: others)
         sharedWith = others.isEmpty ? nil : Self.who(others)
         sharedCheckedAt = .now()
+        // The dither (FlacDeck's own volume below 100%) works at the bits the output keeps.
+        renderContext?.setOutputBits(outputDitherBits())
+    }
+
+    /// The bit depth turned-down samples are dithered to: the output's, when it takes whole
+    /// numbers (16 or 24 bits, what DACs take). 0, no dither, for an output that takes floats
+    /// (the Mac's speakers) or isn't known: nothing is cut off there.
+    private func outputDitherBits() -> Int {
+        guard deviceID != 0, let stream = CoreAudioHAL.firstOutputStream(of: deviceID),
+              let format = CoreAudioHAL.physicalFormat(of: stream),
+              format.mFormatID == kAudioFormatLinearPCM, !CoreAudioHAL.isFloat(format) else { return 0 }
+        return Int(format.mBitsPerChannel)
     }
 
     private func configureRate(_ rate: Double, others: [String]) {
@@ -560,6 +703,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             }
             engine.stop()
             rememberOriginalSettings(of: deviceID)
+            // Now Playing says why the music pauses for a moment.
+            switchingToRate = target
+            publishStatus()
             let started = DispatchTime.now()
             if CoreAudioHAL.setNominalSampleRate(target, of: deviceID) {
                 DebugLog.log("\(deviceName): \(Format.sampleRate(current)) → \(Format.sampleRate(target)) in \(milliseconds(since: started)) ms")
@@ -687,7 +833,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             exclusiveNote = "\(app) has \(deviceName) to itself, so FlacDeck can't."
             return
         }
+        let wasMacOutput = CoreAudioHAL.defaultOutputDevice() == deviceID
         if CoreAudioHAL.toggleHogMode(of: deviceID) == me {
+            hoggedWasMacOutput = wasMacOutput
             hoggedDevice = deviceID
             if !engine.isRunning {
                 exclusiveSettle = true
@@ -704,7 +852,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         let device = hoggedDevice
         hoggedDevice = 0
         guard CoreAudioHAL.isAlive(device), CoreAudioHAL.hogModeOwner(of: device) == getpid() else { return }
-        let movedAway = CoreAudioHAL.defaultOutputDevice() != device
+        let movedAway = hoggedWasMacOutput && CoreAudioHAL.defaultOutputDevice() != device
         CoreAudioHAL.toggleHogMode(of: device)
         guard movedAway else {
             DebugLog.log("Exclusive mode: gave \(CoreAudioHAL.name(of: device)) back")
@@ -813,6 +961,9 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         let newRing = PCMRingBuffer(capacity: Int(rate * 4))
         let context = RenderContext(ring: newRing, sampleRate: rate)
         context.setVolume(volume)
+        context.setOutputBits(outputDitherBits())
+        // Also when it's off, so turning it on later glides in.
+        context.setEqualizer(equalizer)
         let node = AVAudioSourceNode(format: format) { isSilence, _, frameCount, buffers in
             context.render(frameCount: Int(frameCount), buffers: buffers, isSilence: isSilence)
         }
@@ -849,6 +1000,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         guard rateBaseline != nil || exclusive else {
             renderContext?.send(request)
             startEngine()
+            switchingToRate = nil
             return
         }
         renderContext?.send(.hold)
@@ -910,6 +1062,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             ? "Output reconfigured \(reconfigured)× in \(settled) ms\(exclusive ? " after taking it for FlacDeck" : " for the new rate")"
             : "No reconfiguration in \(settled) ms") + silence)
         renderContext?.send(request)
+        switchingToRate = nil
     }
 
     private func startEngine() {
@@ -1011,7 +1164,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             return
         }
         let lastUID = AppDefaults.store.string(forKey: Self.lastDeviceKey)
-        guard let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID), resolved.id != deviceID else { return }
+        guard let resolved = CoreAudioHAL.resolveOutputDevice(chosenUID: chosenOutputUID, lastUsedUID: lastUID), resolved.id != deviceID else { return }
         let previous = deviceID
         let previousStillThere = CoreAudioHAL.outputDevices().contains(previous) && CoreAudioHAL.isAlive(previous)
         DebugLog.log("\(reason): \(deviceName) → \(CoreAudioHAL.name(of: resolved.id))")
@@ -1049,7 +1202,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private func engineConfigurationChanged() {
         DebugLog.log("Audio engine configuration changed (running: \(engine.isRunning))")
         let lastUID = AppDefaults.store.string(forKey: Self.lastDeviceKey)
-        if let resolved = CoreAudioHAL.resolveOutputDevice(lastUsedUID: lastUID), resolved.id != deviceID, deviceID != 0,
+        if let resolved = CoreAudioHAL.resolveOutputDevice(chosenUID: chosenOutputUID, lastUsedUID: lastUID), resolved.id != deviceID, deviceID != 0,
            !holdsExclusive(deviceID) {
             outputDeviceChanged(reason: "Engine configuration changed")
             return
@@ -1097,8 +1250,10 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             ring?.reset()
             current = track
             segments = [EngineSegment(item: track.item, ringStart: 0, fileStart: track.startFrame,
-                                      sampleRate: track.decoder.sampleRate, lengthFrames: track.decoder.lengthFrames)]
+                                      sampleRate: track.decoder.sampleRate, lengthFrames: track.decoder.lengthFrames,
+                                      replayGain: track.replayGain)]
             needsNextAfter = nil
+            resumeTail = nil
             pending = nil
             endOfStream = nil
         }
@@ -1113,6 +1268,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             current = nil
             segments = []
             needsNextAfter = nil
+            resumeTail = nil
             pending = nil
             endOfStream = nil
         }
@@ -1167,6 +1323,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     }
 
     private func tick() {
+        // A tick only runs once a rate switch is over, song started or not.
+        switchingToRate = nil
         var startedItem: PlaybackItem?
         var drained: Drain?
         lock.withLock {
@@ -1259,9 +1417,12 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
                 status.duration = Double(segment.lengthFrames) / segment.sampleRate
                 status.position = min(Double(frame) / segment.sampleRate, status.duration)
                 status.streamSampleRate = segment.sampleRate
+                status.replayGain = segment.replayGain
             }
+            status.replayGainMode = replayGainMode
         }
         status.isPlaying = wantsToPlay
+        status.isEqualized = equalizer.isActive
         status.deviceName = deviceName
         status.deviceSampleRate = deviceID != 0 ? CoreAudioHAL.nominalSampleRate(of: deviceID) : 0
         status.outputBits = outputBits
@@ -1269,6 +1430,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         status.sharedWith = sharedWith
         let songBits = lock.withLock { segments.first?.item.bitDepth ?? 0 }
         status.rateNote = outputNote(songBits: songBits)
+        status.switchingToRate = switchingToRate
         statusLock.withLock { currentStatus = status }
     }
 
@@ -1277,16 +1439,24 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     private func decodeLoop() {
         let chunk: AVAudioFrameCount = 4096
         var scratch: AVAudioPCMBuffer?
+        let gains = UnsafeMutablePointer<Float>.allocate(capacity: Int(chunk))
         while true {
             lock.lock()
             let ring = self.ring
             let track = self.current
             let generation = self.generation
             let nextAfter = self.needsNextAfter
+            let resumeTail = self.resumeTail
+            let crossfade = self.crossfade
+            let upcoming = self.upcomingVersion
             lock.unlock()
 
             if track == nil, let nextAfter {
-                openNext(after: nextAfter, generation: generation)
+                if let resumeTail {
+                    reopen(resumeTail, after: nextAfter, generation: generation)
+                } else {
+                    openNext(after: nextAfter, generation: generation)
+                }
                 continue
             }
             // Nothing to decode: new work always signals `wake`, so sleep long.
@@ -1298,6 +1468,26 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             if ring.availableToWrite < Int(chunk) {
                 _ = wake.wait(timeout: .now() + .milliseconds(250))
                 continue
+            }
+
+            var wanted = chunk
+            if crossfade > 0, track.fade.map({ $0.framesLeft <= 0 }) ?? true {
+                if track.fadeVersion != upcoming {
+                    track.fadeVersion = upcoming
+                    // At most half of a short song.
+                    let length = track.decoder.lengthFrames
+                    track.fadeAt = length - min(Int64(crossfade * track.decoder.sampleRate), length / 2)
+                }
+                let left = track.fadeAt - track.decoder.position
+                if left <= 0, startCrossfade(from: track, generation: generation, upcoming: upcoming, chunk: Int(chunk)) {
+                    continue
+                }
+                if left > 0 {
+                    wanted = AVAudioFrameCount(min(Int64(wanted), left))
+                }
+            }
+            if let fade = track.fade, fade.framesLeft > 0 {
+                wanted = AVAudioFrameCount(min(Int64(wanted), fade.framesLeft))
             }
 
             let format = track.decoder.processingFormat
@@ -1312,9 +1502,20 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             var frames = 0
             var failure: String?
             do {
-                frames = try track.decoder.read(into: buffer, frames: chunk)
+                frames = try track.decoder.read(into: buffer, frames: wanted)
             } catch {
                 failure = error.localizedDescription
+            }
+            let gainBefore = track.gain.loweredTo
+            if frames > 0, let channels = buffer.floatChannelData {
+                track.gain.fill(gains, left: channels[0], right: buffer.format.channelCount > 1 ? channels[1] : channels[0], count: frames)
+            }
+            let mixed = track.fade.flatMap { $0.isOver ? nil : $0 }
+            if frames > 0, let mixed, let channels = buffer.floatChannelData {
+                mixed.mix(newLeft: channels[0], newRight: buffer.format.channelCount > 1 ? channels[1] : channels[0], gains: gains, count: frames)
+            }
+            if let lowered = track.gain.loweredTo, lowered != gainBefore {
+                DebugLog.log("ReplayGain: \(track.item.name) is louder than its tags say, turned down to \(String(format: "%.2f", 20 * log10(lowered))) dB so it doesn't clip")
             }
 
             lock.lock()
@@ -1323,11 +1524,14 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
                 continue
             }
             if frames > 0, let channels = buffer.floatChannelData {
-                let left = channels[0]
-                let right = buffer.format.channelCount > 1 ? channels[1] : channels[0]
+                let left = mixed?.left ?? channels[0]
+                let right = mixed?.right ?? (buffer.format.channelCount > 1 ? channels[1] : channels[0])
+                if let mixed, mixed.framesLeft <= 0 {
+                    mixed.releaseTail()
+                }
                 var written = 0
                 while written < frames {
-                    let count = ring.write(left: left + written, right: right + written, count: frames - written)
+                    let count = ring.write(left: left + written, right: right + written, gains: gains + written, count: frames - written)
                     if count == 0 { break }
                     written += count
                 }
@@ -1344,6 +1548,55 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         }
     }
 
+    /// The song reached the point where the next one fades in: starts that one, with the rest
+    /// of this one mixed into it. False when they don't fade, or not yet.
+    private func startCrossfade(from track: EngineTrack, generation: Int, upcoming: Int, chunk: Int) -> Bool {
+        let rate = track.decoder.sampleRate
+        let left = track.decoder.lengthFrames - track.decoder.position
+        let shortest = Int64(Crossfade.shortest * rate)
+        track.fadeAt = .max
+        guard left >= shortest, let candidate = provider?.item(after: track.item.entryID) else { return false }
+        if let place = track.item.place, let next = candidate.place, place.isFollowed(by: next) { return false }
+        // One that can't be opened, or at another rate, is left to openNext at the end.
+        guard let decoder = try? DecoderFactory.open(candidate), abs(decoder.sampleRate - rate) < 0.5 else { return false }
+        let frames = min(left, decoder.lengthFrames / 2)
+        guard frames >= shortest else { return false }
+        guard frames == left else {
+            // The next song is a short one, so its fade is shorter and starts later.
+            track.fadeAt = track.decoder.lengthFrames - frames
+            return false
+        }
+        let next = EngineTrack(item: candidate, decoder: decoder, startFrame: 0, replayGain: replayGain(for: candidate))
+        next.fade = Crossfade(from: track, frames: frames, capacity: chunk)
+        let tail = FadedTail(item: track.item, frame: track.decoder.position, gain: track.gain.factor)
+        return lock.withLock {
+            // Something changed meanwhile: look again.
+            guard self.generation == generation, current === track, upcomingVersion == upcoming, let ring else { return true }
+            current = next
+            segments.append(EngineSegment(item: candidate, ringStart: ring.framesWritten, fileStart: 0, sampleRate: rate,
+                                          lengthFrames: decoder.lengthFrames, replayGain: next.replayGain, fadedTail: tail))
+            DebugLog.log("Crossfade: \(track.item.name) into \(candidate.name) over \(String(format: "%.2f", Double(frames) / rate)) s")
+            return true
+        }
+    }
+
+    /// The rest of a song whose fade into the next one was dropped before it was heard.
+    private func reopen(_ tail: FadedTail, after item: PlaybackItem, generation: Int) {
+        var track: EngineTrack?
+        if let decoder = try? DecoderFactory.open(tail.item), (try? decoder.seek(to: tail.frame)) != nil {
+            track = EngineTrack(item: tail.item, decoder: decoder, startFrame: tail.frame, replayGain: replayGain(for: tail.item), factor: tail.gain)
+        }
+        lock.withLock {
+            guard self.generation == generation, current == nil, needsNextAfter?.entryID == item.entryID else { return }
+            resumeTail = nil
+            // Its segment is still there, so only the decoding goes on.
+            if let track {
+                needsNextAfter = nil
+                current = track
+            }
+        }
+    }
+
     /// The current song is fully decoded: open whatever comes next.
     private func openNext(after item: PlaybackItem, generation: Int) {
         var reference = item
@@ -1351,8 +1604,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         for _ in 0..<20 {
             guard let candidate = provider?.item(after: reference.entryID) else { break }
             do {
-                let decoder = try DecoderFactory.open(candidate.url)
-                opened = EngineTrack(item: candidate, decoder: decoder, startFrame: 0)
+                let decoder = try DecoderFactory.open(candidate)
+                opened = EngineTrack(item: candidate, decoder: decoder, startFrame: 0, replayGain: replayGain(for: candidate))
                 break
             } catch {
                 DebugLog.log("Skipping \(candidate.url.lastPathComponent): \(error.localizedDescription)")
@@ -1374,7 +1627,8 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         if abs(opened.decoder.sampleRate - ringRate) < 0.5 {
             current = opened
             segments.append(EngineSegment(item: opened.item, ringStart: boundary, fileStart: 0,
-                                          sampleRate: opened.decoder.sampleRate, lengthFrames: opened.decoder.lengthFrames))
+                                          sampleRate: opened.decoder.sampleRate, lengthFrames: opened.decoder.lengthFrames,
+                                          replayGain: opened.replayGain))
         } else {
             pending = EnginePendingSwitch(track: opened, boundary: boundary)
             ring.setProducerFinished(true)

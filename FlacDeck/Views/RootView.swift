@@ -10,7 +10,7 @@ struct RootView: View {
     @Environment(PlaylistModel.self) private var playlists
     @Environment(ThemeModel.self) private var theme
     @Environment(SleepTimer.self) private var sleepTimer
-    @Environment(\.openWindow) private var openWindow
+    @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @State private var searchText = ""
     /// Follows isSearching. When a page is open (an album, artist or folder), a moment
@@ -19,6 +19,10 @@ struct RootView: View {
     @FocusState private var searchFocused: Bool
     @State private var showingNewPlaylist = false
     @State private var newPlaylistName = ""
+    @State private var savingUpNext = false
+    @State private var upNextName = ""
+    @State private var upNextPaths: [String] = []
+    @State private var upNextLeftOut = 0
     @State private var renamingID: Int64?
     @State private var renameText = ""
     @State private var deletingID: Int64?
@@ -28,9 +32,11 @@ struct RootView: View {
     @State private var hostWindow = HostWindow()
 
     var body: some View {
+        @Bindable var ui = ui
         splitView
             .songTint()
             .windowBackground()
+            .playsDroppedMusic()
             .background {
                 WindowConfigurator { window in
                     MainWindow.register(window)
@@ -53,7 +59,13 @@ struct RootView: View {
             }
             // Clicking the desktop widget outside its buttons opens flacdeck://open. This window
             // takes it when it's open; when it isn't, SwiftUI opens one for it.
+            // Music opened from Finder comes here too: SwiftUI gives this window the first file
+            // and the app delegate the rest (AppDelegate.application(_:open:)).
             .onOpenURL { url in
+                if url.isFileURL {
+                    app.collectOpened([url])
+                    return
+                }
                 guard url.scheme == "flacdeck" else { return }
                 DebugLog.log("Opened by \(url.absoluteString)")
                 AppLog.app.notice("Opened by the widget")
@@ -70,6 +82,26 @@ struct RootView: View {
             .onChange(of: ui.newPlaylistRequest) {
                 startNewPlaylist()
             }
+            .onChange(of: ui.saveUpNextRequest) {
+                // The songs as they are now: the next song starting while the name is typed
+                // doesn't change what gets saved. Songs opened from outside the library
+                // can't go in a playlist.
+                let upcoming = player.upNext.map(\.track)
+                upNextPaths = upcoming.filter(\.isInLibrary).map(\.path)
+                upNextLeftOut = upcoming.count - upNextPaths.count
+                guard !upNextPaths.isEmpty else { return }
+                upNextName = playlists.uniqueName("Up Next")
+                savingUpNext = true
+            }
+            .alert("Save Up Next as a Playlist", isPresented: $savingUpNext) {
+                TextField("Name", text: $upNextName)
+                Button("Save") {
+                    playlists.create(named: upNextName, paths: upNextPaths)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(upNextMessage)
+            }
             .alert("New Playlist", isPresented: $showingNewPlaylist) {
                 TextField("Name", text: $newPlaylistName)
                 Button("Create") {
@@ -78,6 +110,15 @@ struct RootView: View {
                     }
                 }
                 Button("Cancel", role: .cancel) {}
+            }
+            .sheet(item: $ui.infoTrack) { track in
+                SongInfoView(track: track)
+                    .sheetBackground()
+            }
+            .alert(ui.importReport?.title ?? "", isPresented: showingReport) {
+                Button("OK") {}
+            } message: {
+                Text(ui.importReport?.message ?? "")
             }
             .alert("Rename Playlist", isPresented: renaming) {
                 TextField("Name", text: $renameText)
@@ -117,6 +158,7 @@ struct RootView: View {
                     sidebarRow("Albums", "square.stack", .albums)
                     sidebarRow("Artists", "music.mic", .artists)
                     sidebarRow("All Songs", "music.note", .allSongs)
+                    sidebarRow("Favorites", "heart", .favorites)
                 }
                 Section("Playlists") {
                     ForEach(playlists.playlists) { playlist in
@@ -138,6 +180,9 @@ struct RootView: View {
                                     playPlaylist(playlist.id, shuffled: true)
                                 }
                                 Divider()
+                                Button("Export…") {
+                                    app.exportPlaylist(playlist.id)
+                                }
                                 Button("Rename…") {
                                     renameText = playlist.name
                                     renamingID = playlist.id
@@ -170,28 +215,11 @@ struct RootView: View {
         } detail: {
             // Each page puts the player bar under itself (playerBarInset): on the detail
             // column it would vanish as soon as a folder, album or artist opens.
+            // The toolbar buttons are on each page too (mainToolbar): a toolbar on the detail
+            // column goes away when a folder, album or artist page opens on top of it.
             detail
                 .safeAreaPadding(.top, fullScreenTopSpace)
                 .hidesToolbarTitle()
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        SleepTimerMenu()
-                        Button {
-                            openWindow(id: "mini")
-                        } label: {
-                            Label("Mini Player", systemImage: "pip")
-                        }
-                        .help("Open the mini player (⌥⌘M)")
-                        if settings.showThemeButton {
-                            Button {
-                                settings.toggleLightDark()
-                            } label: {
-                                Label(scheme == .dark ? "Light Mode" : "Dark Mode", systemImage: scheme == .dark ? "sun.max" : "moon")
-                            }
-                            .help(scheme == .dark ? "Switch to light mode" : "Switch to dark mode")
-                        }
-                    }
-                }
         }
         .onChange(of: ui.searchFocusRequest) {
             searchFocused = true
@@ -295,6 +323,8 @@ struct RootView: View {
                 ArtistsView()
             case .allSongs:
                 AllSongsView()
+            case .favorites:
+                FavoritesView()
             case .playlist(let id):
                 PlaylistView(playlistID: id)
                     .id(id)
@@ -307,6 +337,16 @@ struct RootView: View {
         showingNewPlaylist = true
     }
 
+    private var upNextMessage: String {
+        let count = upNextPaths.count
+        let left = upNextLeftOut
+        var message = count == 1 ? "1 song." : "\(count.formatted()) songs, in the order they'll play."
+        if left > 0 {
+            message += left == 1 ? " 1 song that isn't in your library is left out." : " \(left.formatted()) songs that aren't in your library are left out."
+        }
+        return message
+    }
+
     private func playPlaylist(_ id: Int64, shuffled: Bool) {
         let tracks = playlists.tracks(in: id, library: library)
         if shuffled {
@@ -314,6 +354,10 @@ struct RootView: View {
         } else {
             player.play(tracks, startAt: 0, shuffled: false, context: .playlist(id))
         }
+    }
+
+    private var showingReport: Binding<Bool> {
+        Binding(get: { ui.importReport != nil }, set: { if !$0 { ui.importReport = nil } })
     }
 
     private var renaming: Binding<Bool> {
@@ -368,6 +412,45 @@ struct SearchBox: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Search songs")
         .help("Search titles, artists, albums and folders (⌘F)")
+    }
+}
+
+/// The window's toolbar buttons: the sleep timer, the mini player and light/dark mode.
+/// Every page carries them itself, the pages that open on top of Folders, Albums and Artists
+/// included. Those have their own navigation stack, and a page pushed onto one shows only
+/// its own toolbar, so buttons set on the column around the stack vanish there.
+struct MainToolbar: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                SleepTimerMenu()
+                Button {
+                    openWindow(id: "mini")
+                } label: {
+                    Label("Mini Player", systemImage: "pip")
+                }
+                .help("Open the mini player (⌥⌘M)")
+                if settings.showThemeButton {
+                    Button {
+                        settings.toggleLightDark()
+                    } label: {
+                        Label(scheme == .dark ? "Light Mode" : "Dark Mode", systemImage: scheme == .dark ? "sun.max" : "moon")
+                    }
+                    .help(scheme == .dark ? "Switch to light mode" : "Switch to dark mode")
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    /// The window's toolbar buttons, for a page (see MainToolbar).
+    func mainToolbar() -> some View {
+        modifier(MainToolbar())
     }
 }
 

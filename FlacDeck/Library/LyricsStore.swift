@@ -62,15 +62,17 @@ final class LyricsStore {
         }
     }
 
-    /// Lyrics typed or pasted in by hand (LRC with times works too). Returns false if empty.
+    /// Lyrics typed or pasted in by hand (LRC with times works too). Returns them, nil if empty.
     @discardableResult
-    func save(text: String, for track: Track) -> Bool {
-        guard let lyrics = LRCParser.parse(text, source: "Added by you") else { return false }
+    func save(text: String, for track: Track) -> Lyrics? {
+        guard let lyrics = LRCParser.parse(text, source: "Added by you") else { return nil }
         LyricsCache.write(LyricsCache.Entry(lyrics: lyrics, missedOnlineAt: nil), for: track.path)
         if trackPath == track.path {
+            // A search still running for this song would put its own in place of these.
+            loadTask?.cancel()
             state = .found(lyrics)
         }
-        return true
+        return lyrics
     }
 
     /// Forgets saved lyrics for the song (its own .lrc file or tags are still used).

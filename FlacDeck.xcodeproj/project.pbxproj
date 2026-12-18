@@ -10,6 +10,10 @@
 		5A11E0000000000000000012 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000011 /* GRDB */; };
 		5A11E0000000000000000023 /* FlacDeckWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A11E0000000000000000021 /* FlacDeckWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A11E0000000000000000033 /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000032 /* Atomics */; };
+		5A11E0000000000000000083 /* MAC in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000082 /* MAC */; };
+		5A11E0000000000000000053 /* wavpack in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000052 /* wavpack */; };
+		5A11E0000000000000000063 /* vorbis in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000062 /* vorbis */; };
+		5A11E0000000000000000073 /* Copus in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000072 /* Copus */; };
 		5A11E0000000000000000041 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5A11E0000000000000000040 /* Sparkle */; };
 /* End PBXBuildFile section */
 
@@ -68,6 +72,10 @@
 			files = (
 				5A11E0000000000000000012 /* GRDB in Frameworks */,
 				5A11E0000000000000000033 /* Atomics in Frameworks */,
+				5A11E0000000000000000083 /* MAC in Frameworks */,
+				5A11E0000000000000000053 /* wavpack in Frameworks */,
+				5A11E0000000000000000063 /* vorbis in Frameworks */,
+				5A11E0000000000000000073 /* Copus in Frameworks */,
 				5A11E0000000000000000041 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -127,6 +135,10 @@
 			packageProductDependencies = (
 				5A11E0000000000000000011 /* GRDB */,
 				5A11E0000000000000000032 /* Atomics */,
+				5A11E0000000000000000082 /* MAC */,
+				5A11E0000000000000000052 /* wavpack */,
+				5A11E0000000000000000062 /* vorbis */,
+				5A11E0000000000000000072 /* Copus */,
 				5A11E0000000000000000040 /* Sparkle */,
 			);
 			productName = FlacDeck;
@@ -186,6 +198,10 @@
 			packageReferences = (
 				5A11E0000000000000000010 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				5A11E0000000000000000031 /* XCRemoteSwiftPackageReference "swift-atomics" */,
+				5A11E0000000000000000081 /* XCRemoteSwiftPackageReference "CXXMonkeysAudio" */,
+				5A11E0000000000000000051 /* XCRemoteSwiftPackageReference "CWavPack" */,
+				5A11E0000000000000000061 /* XCRemoteSwiftPackageReference "CVorbis" */,
+				5A11E0000000000000000071 /* XCRemoteSwiftPackageReference "swift-opus" */,
 				5A11E000000000000000003F /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -368,7 +384,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.2;
+				CURRENT_PROJECT_VERSION = 1.3;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = YES;
@@ -382,13 +398,14 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck;
 				PRODUCT_NAME = FlacDeck;
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OBJC_BRIDGING_HEADER = "FlacDeck/FlacDeck-Bridging-Header.h";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
@@ -403,7 +420,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.2;
+				CURRENT_PROJECT_VERSION = 1.3;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = YES;
@@ -417,13 +434,14 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck;
 				PRODUCT_NAME = FlacDeck;
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OBJC_BRIDGING_HEADER = "FlacDeck/FlacDeck-Bridging-Header.h";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
@@ -436,7 +454,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FlacDeckWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1.2;
+				CURRENT_PROJECT_VERSION = 1.3;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "FlacDeckWidget-Info.plist";
@@ -447,7 +465,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -462,7 +480,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FlacDeckWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1.2;
+				CURRENT_PROJECT_VERSION = 1.3;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "FlacDeckWidget-Info.plist";
@@ -473,7 +491,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.engineeredbyankit.flacdeck.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -523,6 +541,38 @@
 				minimumVersion = 7.0.0;
 			};
 		};
+		5A11E0000000000000000081 /* XCRemoteSwiftPackageReference "CXXMonkeysAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sbooth/CXXMonkeysAudio.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.13.0;
+			};
+		};
+		5A11E0000000000000000051 /* XCRemoteSwiftPackageReference "CWavPack" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sbooth/CWavPack.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.7.0;
+			};
+		};
+		5A11E0000000000000000061 /* XCRemoteSwiftPackageReference "CVorbis" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sbooth/CVorbis.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.3.7;
+			};
+		};
+		5A11E0000000000000000071 /* XCRemoteSwiftPackageReference "swift-opus" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/alta/swift-opus.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.0.2;
+			};
+		};
 		5A11E0000000000000000031 /* XCRemoteSwiftPackageReference "swift-atomics" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/apple/swift-atomics.git";
@@ -546,6 +596,26 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5A11E0000000000000000010 /* XCRemoteSwiftPackageReference "GRDB.swift" */;
 			productName = GRDB;
+		};
+		5A11E0000000000000000082 /* MAC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A11E0000000000000000081 /* XCRemoteSwiftPackageReference "CXXMonkeysAudio" */;
+			productName = MAC;
+		};
+		5A11E0000000000000000052 /* wavpack */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A11E0000000000000000051 /* XCRemoteSwiftPackageReference "CWavPack" */;
+			productName = wavpack;
+		};
+		5A11E0000000000000000062 /* vorbis */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A11E0000000000000000061 /* XCRemoteSwiftPackageReference "CVorbis" */;
+			productName = vorbis;
+		};
+		5A11E0000000000000000072 /* Copus */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A11E0000000000000000071 /* XCRemoteSwiftPackageReference "swift-opus" */;
+			productName = Copus;
 		};
 		5A11E0000000000000000032 /* Atomics */ = {
 			isa = XCSwiftPackageProductDependency;

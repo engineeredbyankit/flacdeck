@@ -32,7 +32,19 @@ struct MiniPlayerView: View {
                     .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                HStack(spacing: 6) {
+                // Shuffle, previous, play, next and repeat, like the player bar.
+                HStack(spacing: 4) {
+                    Button {
+                        player.toggleShuffle()
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(player.shuffle ? palette.on : palette.secondaryText)
+                            .frame(width: 26, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .help(player.shuffle ? "Shuffle is on" : "Shuffle is off")
+                    .accessibilityLabel(player.shuffle ? "Shuffle on" : "Shuffle off")
                     Button {
                         player.previous()
                     } label: {
@@ -44,7 +56,6 @@ struct MiniPlayerView: View {
                     }
                     .help("Previous")
                     .accessibilityLabel("Previous")
-            .accessibilityLabel("Previous")
                     PlayPauseButton(diameter: 36)
                     Button {
                         player.next()
@@ -57,7 +68,17 @@ struct MiniPlayerView: View {
                     }
                     .help("Next")
                     .accessibilityLabel("Next")
-            .accessibilityLabel("Next")
+                    Button {
+                        player.cycleRepeat()
+                    } label: {
+                        Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(player.repeatMode == .off ? palette.secondaryText : palette.on)
+                            .frame(width: 26, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .help("Repeat: \(player.repeatMode.title)")
+                    .accessibilityLabel("Repeat \(player.repeatMode.title)")
                     Spacer(minLength: 4)
                     if let track = player.currentTrack {
                         PlayingFormatChip(track: track, small: true)
@@ -81,9 +102,10 @@ struct MiniPlayerView: View {
         .padding(.horizontal, 14)
         .padding(.top, 2)
         .padding(.bottom, 14)
-        .frame(width: 380, height: 120)
+        .frame(width: 404, height: 120)
         .songTint()
         .windowBackground()
+        .playsDroppedMusic()
         .background {
             WindowConfigurator { window in
                 // Stays on top and stays put: clicking the desktop (which moves windows aside

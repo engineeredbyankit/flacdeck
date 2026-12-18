@@ -5,6 +5,7 @@ import SwiftUI
 /// Drag songs to reorder them; Delete removes the selected ones from the playlist.
 struct PlaylistView: View {
     let playlistID: Int64
+    @Environment(AppModel.self) private var app
     @Environment(PlaylistModel.self) private var playlists
     @Environment(LibraryModel.self) private var library
     @Environment(PlayerController.self) private var player
@@ -19,38 +20,38 @@ struct PlaylistView: View {
 
     var body: some View {
         let paths = playlists.paths(in: playlistID)
-        let tracks = playlists.tracks(in: playlistID, library: library)
+        let rows = playlists.rows(in: playlistID, library: library)
+        let tracks = rows.map(\.track)
         Group {
             if let playlist = playlists.playlist(id: playlistID) {
                 List(selection: $selection) {
                     header(playlist, tracks: tracks, missing: paths.count - tracks.count)
                         .selectionDisabled()
                         .listRowSeparator(.hidden)
-                    ForEach(Array(tracks.enumerated()), id: \.element.path) { index, track in
-                        SongRow(track: track, number: index + 1, showsAlbum: true)
-                            .tag(track.path)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        SongRow(track: row.track, number: index + 1, showsAlbum: true)
+                            .tag(row.id)
                     }
                     .onMove { source, destination in
-                        move(source, to: destination, tracks: tracks, paths: paths)
+                        move(source, to: destination, rows: rows, count: paths.count)
                     }
                 }
                 .clearScrollBackground()
                 .contextMenu(forSelectionType: String.self) { chosen in
-                    let chosenTracks = tracks.filter { chosen.contains($0.path) }
+                    let chosenTracks = rows.filter { chosen.contains($0.id) }.map(\.track)
                     Button(chosenTracks.count > 1 ? "Play \(chosenTracks.count) Songs" : "Play") {
-                        play(from: chosen, tracks: tracks)
+                        play(from: chosen, rows: rows)
                     }
                     Button("Remove from Playlist") {
-                        playlists.remove(paths: chosen, from: playlistID)
+                        remove(chosen, rows: rows)
                     }
                     Divider()
                     SongMenu(tracks: chosenTracks)
                 } primaryAction: { chosen in
-                    play(from: chosen, tracks: tracks)
+                    play(from: chosen, rows: rows)
                 }
                 .onDeleteCommand {
-                    playlists.remove(paths: selection, from: playlistID)
-                    selection = []
+                    remove(selection, rows: rows)
                 }
                 .playerBarInset()
                 .navigationTitle(playlist.name)
@@ -103,6 +104,10 @@ struct PlaylistView: View {
                     }
                     .buttonStyle(CapsuleButtonStyle())
                     Menu {
+                        Button("Export…") {
+                            app.exportPlaylist(playlistID)
+                        }
+                        Divider()
                         Button("Rename…") {
                             newName = playlist.name
                             renaming = true
@@ -118,7 +123,7 @@ struct PlaylistView: View {
                     .buttonStyle(CapsuleButtonStyle())
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("Rename or delete this playlist")
+                    .help("Export, rename or delete this playlist")
                 }
                 .padding(.top, 10)
             }
@@ -151,22 +156,21 @@ struct PlaylistView: View {
         return line
     }
 
-    private func play(from chosen: Set<String>, tracks: [Track]) {
-        player.play(tracks, chosen: { chosen.contains($0.path) }, shuffled: false, context: .playlist(playlistID))
+    private func play(from chosen: Set<String>, rows: [PlaylistRow]) {
+        player.play(rows.map(\.track), places: rows.indices.filter { chosen.contains(rows[$0].id) },
+                    shuffled: false, context: .playlist(playlistID))
+    }
+
+    private func remove(_ chosen: Set<String>, rows: [PlaylistRow]) {
+        playlists.remove(at: IndexSet(rows.filter { chosen.contains($0.id) }.map(\.index)), from: playlistID)
+        selection = []
     }
 
     /// Rows show only songs still in the library, so their positions are mapped back
     /// to the playlist's full order (missing files keep their place).
-    private func move(_ source: IndexSet, to destination: Int, tracks: [Track], paths: [String]) {
-        var fullIndex: [Int] = []
-        var position = 0
-        for (index, path) in paths.enumerated() where position < tracks.count && tracks[position].path == path {
-            fullIndex.append(index)
-            position += 1
-        }
-        guard fullIndex.count == tracks.count else { return }
-        let fullSource = IndexSet(source.compactMap { fullIndex.indices.contains($0) ? fullIndex[$0] : nil })
-        let fullDestination = destination < fullIndex.count ? fullIndex[destination] : paths.count
+    private func move(_ source: IndexSet, to destination: Int, rows: [PlaylistRow], count: Int) {
+        let fullSource = IndexSet(source.compactMap { rows.indices.contains($0) ? rows[$0].index : nil })
+        let fullDestination = destination < rows.count ? rows[destination].index : count
         playlists.move(from: fullSource, to: fullDestination, in: playlistID)
     }
 }

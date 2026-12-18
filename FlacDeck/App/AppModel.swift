@@ -10,6 +10,7 @@ nonisolated enum SidebarItem: Hashable, Sendable {
     case albums
     case artists
     case allSongs
+    case favorites
     case playlist(Int64)
 }
 
@@ -63,6 +64,13 @@ final class UIState {
     }
     /// Bumped by File → New Playlist (⌘N).
     var newPlaylistRequest = 0
+    /// Bumped by Save in Up Next and by Playback → Save Up Next as Playlist: RootView asks
+    /// for the name.
+    var saveUpNextRequest = 0
+    /// The song Get Info was asked for. RootView shows its sheet.
+    var infoTrack: Track?
+    /// How a playlist import or export went. RootView shows it.
+    var importReport: ImportReport?
     /// A folder to open in Folders (from Home's "Jump back in").
     var folderToOpen: String?
     /// An album to open in Albums, and an artist to open in Artists (from Now Playing and menus).
@@ -120,6 +128,8 @@ final class AppModel {
     let theme = ThemeModel()
     let history = ListeningHistory()
     let playlists = PlaylistModel()
+    let gainScan = ReplayGainScan()
+    let favorites = FavoritesModel()
     let lyrics = LyricsStore()
     let sleepTimer: SleepTimer
     let updates = Updates()
@@ -127,6 +137,11 @@ final class AppModel {
     @ObservationIgnored private var nowPlaying: NowPlayingBridge?
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var openTask: Task<Void, Never>?
+    @ObservationIgnored private var collectedURLs: [URL] = []
+    @ObservationIgnored private var collectTimer: Timer?
+    /// Ids for songs that aren't in the library: -1, -2 and so on (Track.isInLibrary).
+    @ObservationIgnored private var lastOutsideID: Int64 = 0
 
     init() {
         let player = PlayerController()
@@ -189,13 +204,97 @@ final class AppModel {
         }
         player.setExclusiveMode(settings.exclusiveMode)
         player.setRateChangeSilence(settings.rateChangeSilence)
+        player.setReplayGain(settings.replayGain)
+        player.setEqualizer(settings.equalizer)
+        player.setCrossfade(settings.crossfade)
+        player.setOutput(settings.output?.uid)
         await library.start()
         history.attach(library.databaseHandle)
         playlists.attach(library.databaseHandle)
+        favorites.attach(library.databaseHandle)
         player.restoreState(library: library)
         // Brings the widget up to date, even when there was no song to restore.
         widgetBridge.playerChanged()
     }
+
+    /// Files opened from Finder arrive in pieces (see AppDelegate.application(_:open:)). They
+    /// are gathered for a moment and then played together, in the order they came.
+    func collectOpened(_ urls: [URL]) {
+        collectedURLs += urls.filter(\.isFileURL)
+        collectTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.15, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let urls = self.collectedURLs
+                self.collectedURLs = []
+                self.collectTimer = nil
+                DebugLog.log("Asked to open \(urls.count == 1 ? urls[0].path(percentEncoded: false) : "\(urls.count) items")")
+                self.open(files: urls)
+                MainWindow.show()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        collectTimer = timer
+    }
+
+    /// Plays music opened from Finder (Open With, a double-click when FlacDeck is the default
+    /// player) or dropped on a FlacDeck window or its Dock icon. The files play in the order
+    /// given; a folder plays every song in it. Songs that are in the library play as those.
+    /// A file that isn't in a music folder plays all the same, with its own tags and cover,
+    /// and stays out of the library: no folder is added and nothing is written for it.
+    func open(files urls: [URL]) {
+        let urls = urls.filter(\.isFileURL)
+        guard !urls.isEmpty else { return }
+        let previous = openTask
+        openTask = Task {
+            await previous?.value
+            await start()
+            let files = await Task.detached(priority: .userInitiated) {
+                OpenedFiles.audioFiles(in: urls)
+            }.value
+            guard !files.isEmpty else {
+                let name = urls.count == 1 ? "“\(urls[0].lastPathComponent)”" : "these files"
+                player.notice = "FlacDeck can't play \(name)"
+                DebugLog.log("Open: nothing FlacDeck can play in \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+                return
+            }
+            var known: [Int: [Track]] = [:]
+            var outside: [LibraryScanner.FileInfo] = []
+            var outsideIndex: [Int] = []
+            for (index, file) in files.enumerated() {
+                let songs = library.tracks(inFile: file.path)
+                if !songs.isEmpty {
+                    known[index] = songs
+                } else {
+                    outside.append(file)
+                    outsideIndex.append(index)
+                }
+            }
+            let read = await OpenedFiles.readTracks(outside, lastID: lastOutsideID)
+            lastOutsideID -= Int64(read.count)
+            let readByFile = Dictionary(grouping: read, by: \.filePath)
+            var tracks: [Track] = []
+            var unreadable = 0
+            for (index, file) in files.enumerated() {
+                let songs = known[index] ?? readByFile[file.path] ?? []
+                tracks += songs
+                if songs.isEmpty { unreadable += 1 }
+            }
+            DebugLog.log("Open: \(files.count) files, \(known.count) from the library, \(outside.count) from outside it (\(tracks.count) songs), \(unreadable) unreadable")
+            guard !tracks.isEmpty else {
+                player.notice = files.count == 1 ? "FlacDeck can't read “\(files[0].url.lastPathComponent)”" : "FlacDeck can't read these files"
+                return
+            }
+            player.play(tracks, startAt: 0)
+        }
+    }
+
+    #if DEBUG
+    /// Waits until everything asked for with open(files:) has started, for the debug commands.
+    func openSettled() async {
+        await openTask?.value
+    }
+    #endif
 
     func shutdown() {
         player.shutdown()
@@ -286,6 +385,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+    }
+
+    /// Finder asks FlacDeck to open music: Open With, a double-click when FlacDeck is the
+    /// default player, files or folders dropped on the Dock icon. SwiftUI hands the first file
+    /// to the library window (RootView's onOpenURL) and the others here, so both collect them.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
+        AppModel.shared.collectOpened(files)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

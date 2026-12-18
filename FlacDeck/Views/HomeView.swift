@@ -7,6 +7,7 @@ struct HomeView: View {
     @Environment(PlayerController.self) private var player
     @Environment(ListeningHistory.self) private var history
     @Environment(PlaylistModel.self) private var playlists
+    @Environment(FavoritesModel.self) private var favorites
     @Environment(UIState.self) private var ui
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
@@ -159,6 +160,10 @@ struct HomeView: View {
                 }
             case .allSongs:
                 place = .allSongs
+            case .favorites:
+                if !favorites.paths.isEmpty {
+                    place = .favorites
+                }
             case .search, .home:
                 place = nil
             }
@@ -201,6 +206,7 @@ enum Place: Identifiable {
     case album(Album)
     case artist(Artist)
     case allSongs
+    case favorites
 
     var id: String {
         switch self {
@@ -209,6 +215,7 @@ enum Place: Identifiable {
         case .album(let album): "album:" + album.id
         case .artist(let artist): "artist:" + artist.id
         case .allSongs: "allSongs"
+        case .favorites: "favorites"
         }
     }
 }
@@ -217,6 +224,7 @@ struct PlaceTile: View {
     let place: Place
     @Environment(LibraryModel.self) private var library
     @Environment(PlaylistModel.self) private var playlists
+    @Environment(FavoritesModel.self) private var favorites
     @Environment(PlayerController.self) private var player
     @Environment(UIState.self) private var ui
     @Environment(AppSettings.self) private var settings
@@ -272,6 +280,8 @@ struct PlaceTile: View {
             PlaylistCover(tracks: library.tracks(ids: Array(artist.trackIDs.prefix(60))), side: side, cornerRadius: 10)
         case .allSongs:
             PlaylistCover(tracks: Array(library.tracks.prefix(40)), side: side, cornerRadius: 10)
+        case .favorites:
+            PlaylistCover(tracks: favorites.tracks(library: library), side: side, cornerRadius: 10)
         }
     }
 
@@ -282,6 +292,7 @@ struct PlaceTile: View {
         case .album(let album): album.title
         case .artist(let artist): artist.name
         case .allSongs: "All Songs"
+        case .favorites: "Favorites"
         }
     }
 
@@ -292,6 +303,7 @@ struct PlaceTile: View {
         case .album(let album): album.artist
         case .artist: "Artist"
         case .allSongs: "\(library.tracks.count.formatted()) songs"
+        case .favorites: favorites.paths.count == 1 ? "1 song" : "\(favorites.paths.count.formatted()) songs"
         }
     }
 
@@ -307,6 +319,8 @@ struct PlaceTile: View {
             ui.open(artist: artist.id)
         case .allSongs:
             ui.sidebar = .allSongs
+        case .favorites:
+            ui.sidebar = .favorites
         }
     }
 
@@ -329,6 +343,9 @@ struct PlaceTile: View {
         case .allSongs:
             tracks = library.tracks
             context = .allSongs
+        case .favorites:
+            tracks = favorites.tracks(library: library)
+            context = .favorites
         }
         if shuffled {
             player.shufflePlay(tracks, context: context)

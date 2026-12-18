@@ -1,6 +1,7 @@
 #if DEBUG
 import AVFoundation
 import AppKit
+import CoreAudio
 import CryptoKit
 import Foundation
 
@@ -12,13 +13,13 @@ import Foundation
 ///     seek <seconds> | shuffle | repeat | rescan | reveal | view home|folders|songs|now|playlist <id>
 ///     search <text> | bench <file> | verify <file>|all
 ///     theme system|light|dark | style standard|glass | layout grid|list | accent silver|cover | scrolltest
-///     view albums|artists | album <title> | artist <name> | volume <0-1>|mute | macvolume <0-1> | macmute on|off | pick <n> | sleep <minutes>|song|off
+///     view albums|artists | album <title> | artist <name> | volume <0-1>|mute | macvolume <0-1> | macmute on|off | pick <n> | sleep <minutes>|song|off|status
 ///     upnext | upnext move <from> <to> | upnext remove <index> | upnext clear | upnext add|next <title words> | shot [name]
 ///     lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists | widget [restart|cmd <command>] | watch on|off
-///     window close|status|tables|settings|sidebar|about | openurl <url>
+///     window close|status|tables|settings|sidebar|about|mini|drops | openurl <url> | openfiles <path>[|<path>…]
 ///     folders | addfolder <path> | removefolder <path> | checkfolders | exclusive on|off | mem | quit
 ///     silence <seconds> | appname <bundle ID or -> [pid] | fixedvolume on|off
-///     searchbench <text> | recentbench | playlist pathadd <id> <path>
+///     searchbench <text> | recentbench | playlist pathadd <id> <path> | playlist import <file> | playlist export <id> <file> | dithertest | favorite current|<title words>|list | info current|<title words>|off | replaygain off|track|album | capture start|<file> | silent on|off | output mac|<name> | testoutput on|off | eq off|<10 gains> [<bass> <treble>] | crossfade <seconds> | gainscan [stop] | compare <file>|<reference WAV> | mouse <window title>|<x> <y> [<to x> <to y>] [double] | keys <window title>|<text> | import lyrics <title words>|<file> | import eq <file>[|<file>…]
 final class DebugCommands {
     static let shared = DebugCommands()
 
@@ -111,6 +112,7 @@ final class DebugCommands {
             switch argument {
             case "home": app.ui.sidebar = .home
             case "songs": app.ui.sidebar = .allSongs
+            case "favorites": app.ui.sidebar = .favorites
             case "albums": app.ui.sidebar = .albums
             case "artists": app.ui.sidebar = .artists
             case "now": app.ui.showNowPlaying = true
@@ -167,6 +169,7 @@ final class DebugCommands {
             switch argument {
             case "off": app.sleepTimer.cancel()
             case "song": app.sleepTimer.start(.endOfSong)
+            case "status": DebugLog.log("sleep status: \(app.sleepTimer.debugStatus)")
             default:
                 if let minutes = Double(argument) {
                     // Fractions for testing: "sleep 0.25" is 15 seconds.
@@ -278,9 +281,25 @@ final class DebugCommands {
             let file = WidgetBridge.folder.appending(path: "now-playing.json")
             DebugLog.log("widget: \((try? String(contentsOf: file, encoding: .utf8)) ?? "no file")")
         case "window":
-            // window close | window status | window tables | window settings | window sidebar | window about
+            // window close | window status | window tables | window settings | window sidebar | window about | window mini
             if argument == "close" {
                 MainWindow.closeForDebug()
+            }
+            if argument == "mini" {
+                MainWindow.openMiniForDebug()
+            }
+            if argument == "drops" {
+                // Which windows take files dragged from Finder (MusicDrop). SwiftUI puts a
+                // view of its own in the window for a drop destination, registered for any item.
+                func hasDropView(_ view: NSView) -> Bool {
+                    let isDropView = String(describing: type(of: view)).contains("DraggingDestination")
+                        && view.registeredDraggedTypes.contains { $0.rawValue == "public.item" || $0.rawValue == "public.file-url" }
+                    return isDropView || view.subviews.contains(where: hasDropView)
+                }
+                for window in NSApplication.shared.windows where window.isVisible {
+                    let takes = (window.contentView?.superview ?? window.contentView).map(hasDropView) ?? false
+                    DebugLog.log("window drops: “\(window.title)” \(takes ? "has a drop destination for dragged files" : "has no drop destination")")
+                }
             }
             if argument == "settings", let appMenu = NSApplication.shared.mainMenu?.items.first?.submenu,
                let index = appMenu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
@@ -309,6 +328,15 @@ final class DebugCommands {
                 }
             }
             DebugLog.log("window: open \(MainWindow.isOpen), FlacDeck active \(NSApplication.shared.isActive)")
+        case "openfiles":
+            // openfiles <path>[|<path>…]: what a drop on the window does with these files or
+            // folders. (Finder's Open With is tested for real: open -a FlacDeck.app <file>.)
+            let urls = argument.split(separator: "|").map { URL(fileURLWithPath: String($0).trimmingCharacters(in: .whitespaces)) }
+            app.open(files: urls)
+            Task {
+                await app.openSettled()
+                DebugLog.log("openfiles: queue of \(player.entries.count): " + player.entries.prefix(12).map { "\($0.track.title)\($0.track.isInLibrary ? "" : " (outside the library)")" }.joined(separator: ", "))
+            }
         case "openurl":
             // openurl flacdeck://open: macOS hands the URL to FlacDeck, like a widget click.
             if let url = URL(string: argument) {
@@ -331,9 +359,28 @@ final class DebugCommands {
         case "history":
             let summary = app.history.summary
             DebugLog.log("history: \(summary.totalPlays) plays, week \(Int(summary.weekSeconds)) s / \(summary.weekPlays) plays, recent \(summary.recent.count), contexts \(summary.contexts.map(\.context.key).joined(separator: ", "))")
+        case "info":
+            // info current|<title words>|off: opens Get Info, and logs what's in it.
+            app.ui.infoTrack = argument == "current" ? player.currentTrack : (argument == "off" ? nil : library.search(argument).first)
+            if let track = app.ui.infoTrack {
+                Task {
+                    let info = await SongInfo.load(track)
+                    for line in info.file { DebugLog.log("info file: \(line.name): \(line.value)") }
+                    for line in info.tags { DebugLog.log("info tag: \(line.name): \(line.value.prefix(120))") }
+                }
+            }
+        case "favorite":
+            // favorite current: like a click on the heart. favorite <title words>: the same for
+            // the first song with those words. favorite list: only logs them.
+            let target = argument == "current" ? player.currentTrack : (argument == "list" ? nil : library.search(argument).first)
+            if let target {
+                app.favorites.toggle(target)
+            }
+            DebugLog.log("favorites: " + app.favorites.tracks(library: library).map(\.title).joined(separator: ", ") + " (\(app.favorites.paths.count) saved)")
         case "playlists":
             for playlist in app.playlists.playlists {
-                DebugLog.log("playlist \(playlist.id): \(playlist.name), \(app.playlists.paths(in: playlist.id).count) songs")
+                DebugLog.log("playlist \(playlist.id): \(playlist.name), \(app.playlists.paths(in: playlist.id).count) songs: "
+                    + app.playlists.tracks(in: playlist.id, library: library).prefix(8).map(\.title).joined(separator: ", "))
             }
         case "playlist":
             // playlist new <name> | add <id> <count> | delete <id> | play <id>
@@ -357,6 +404,19 @@ final class DebugCommands {
             case "play":
                 if let id {
                     player.play(app.playlists.tracks(in: id, library: library), startAt: 0, shuffled: false, context: .playlist(id))
+                }
+            case "import":
+                // playlist import <file>: like picking the file in Import Playlist.
+                app.importPlaylists(from: [URL(fileURLWithPath: words.dropFirst().joined(separator: " "))])
+                DebugLog.log("playlist import: \(app.ui.importReport.map { "\($0.title) | \($0.message)" } ?? "no message")")
+            case "export":
+                // playlist export <id> <file>
+                if let id, words.count > 2 {
+                    do {
+                        try app.exportPlaylist(id, to: URL(fileURLWithPath: words[2]))
+                    } catch {
+                        DebugLog.log("playlist export failed: \(error)")
+                    }
                 }
             case "pathadd":
                 if let id, words.count > 2 {
@@ -382,6 +442,94 @@ final class DebugCommands {
             let pid = parts.count > 1 ? pid_t(parts[1]) ?? -1 : -1
             let bundleID = parts.first.map(String.init) ?? ""
             DebugLog.log("appname \(argument): \(CoreAudioHAL.appName(pid: pid, bundleID: bundleID == "-" ? nil : bundleID) ?? "nil")")
+        case "output":
+            // output mac|<part of a name>: the output picker.
+            let choice = argument == "mac" ? nil : player.outputs.first { $0.name.localizedCaseInsensitiveContains(argument) }
+            app.settings.output = choice
+            player.setOutput(choice?.uid)
+            DebugLog.log("output: \(choice?.name ?? "the Mac's"), choices: \(player.outputs.map(\.name).joined(separator: " | ")), Mac: \(player.macOutputName)")
+        case "eq":
+            // eq off | eq <10 gains in dB> [<bass> <treble>]
+            let bands = argument.split(separator: " ").compactMap { Double($0) }
+            var settings = app.settings.equalizer
+            settings.isOn = bands.count == 10 || bands.count == 12
+            if settings.isOn {
+                settings.bands = Array(bands.prefix(10))
+                settings.bass = bands.count == 12 ? bands[10] : 0
+                settings.treble = bands.count == 12 ? bands[11] : 0
+            }
+            app.settings.equalizer = settings
+            player.setEqualizer(settings)
+        case "import":
+            // import lyrics <title words>|<file>, or import eq <file>[|<file>…]: like picking them in the panel.
+            if argument.hasPrefix("eq ") {
+                let files = argument.dropFirst(3).split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+                let (note, only) = app.settings.importEqualizerPresets(from: files)
+                DebugLog.log("import eq: \(note) applies \(only?.name ?? "none"); own \(app.settings.equalizerPresets.map(\.name))")
+            } else if argument.hasPrefix("lyrics ") {
+                let parts = argument.dropFirst(7).split(separator: "|", maxSplits: 1).map(String.init)
+                if parts.count == 2, let track = library.search(parts[0]).first {
+                    app.ui.importReport = nil
+                    app.importLyrics(from: URL(fileURLWithPath: parts[1]), for: track)
+                    DebugLog.log("import lyrics: \(app.ui.importReport.map { "\($0.title) | \($0.message)" } ?? "no message")")
+                }
+            }
+        case "mouse":
+            // mouse <window title>|<x> <y> [<to x> <to y>] [double]: a click or drag in one of this
+            // copy's windows, in points from the top left. The real pointer doesn't move.
+            let parts = argument.split(separator: "|", maxSplits: 1).map(String.init)
+            if parts.count == 2 { Self.mouse(in: parts[0], parts[1].split(separator: " ").map(String.init)) }
+        case "keys":
+            // keys <window title>|<text>: types into that window, or the sheet or popover on it. Ends with Return.
+            let parts = argument.split(separator: "|", maxSplits: 1).map(String.init)
+            if parts.count == 2, let window = NSApplication.shared.windows.first(where: { $0.title == parts[0] && $0.isVisible }) {
+                let target = window.attachedSheet ?? window.childWindows?.first ?? window
+                for character in parts[1] + "\r" {
+                    for type in [NSEvent.EventType.keyDown, .keyUp] {
+                        if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: target.windowNumber, context: nil, characters: String(character),
+                                                        charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: character == "\r" ? 36 : 0) {
+                            NSApplication.shared.postEvent(event, atStart: false)
+                        }
+                    }
+                }
+                DebugLog.log("keys: sent to \(target === window ? "the window" : "its sheet or popover"); own presets \(app.settings.equalizerPresets.map(\.name))")
+            }
+        case "testoutput":
+            // testoutput on|off: a private output only FlacDeck sees, made from the first output
+            // that isn't built in. Off is like unplugging it.
+            if argument == "on" {
+                guard let part = CoreAudioHAL.outputDevices().first(where: { !CoreAudioHAL.isBuiltIn($0) }).flatMap({ CoreAudioHAL.uid(of: $0) }) else {
+                    DebugLog.log("testoutput: no output to make it from")
+                    break
+                }
+                let description: [String: Any] = [
+                    kAudioAggregateDeviceNameKey: "Test DAC", kAudioAggregateDeviceUIDKey: "FlacDeckTestDAC",
+                    kAudioAggregateDeviceIsPrivateKey: 1, kAudioAggregateDeviceMainSubDeviceKey: part,
+                    kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: part]],
+                ]
+                var device: AudioDeviceID = 0
+                let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &device)
+                DebugLog.log("testoutput: made \(device) (\(status))")
+            } else if let device = CoreAudioHAL.device(forUID: "FlacDeckTestDAC") {
+                DebugLog.log("testoutput: removed (\(AudioHardwareDestroyAggregateDevice(device)))")
+            }
+        case "replaygain":
+            let mode = ReplayGainMode(rawValue: argument) ?? .off
+            app.settings.replayGain = mode
+            player.setReplayGain(mode)
+        case "silent":
+            DebugCapture.shared.setSilent(argument == "on")
+            DebugLog.log("silent: \(argument == "on")")
+        case "capture":
+            // capture start, then capture <file>: what FlacDeck sent to the output in between, as raw stereo floats.
+            if argument == "start" {
+                DebugCapture.shared.start()
+            } else {
+                DebugLog.log("capture: \(DebugCapture.shared.stop(writingTo: argument)) frames")
+            }
+        case "dithertest":
+            Self.ditherTest()
         case "checkfolders":
             library.refreshStates(reason: "debug command")
         case "exclusive":
@@ -399,6 +547,16 @@ final class DebugCommands {
             app.settings.rateChangeSilence = seconds
             player.setRateChangeSilence(seconds)
             DebugLog.log("silence after a rate change: \(seconds) s")
+        case "compare":
+            // compare <file>|<reference WAV>: decodes both and compares them, also after seeks.
+            let paths = argument.split(separator: "|").map(String.init)
+            if paths.count == 2 { Self.compare(paths[0], with: paths[1]) }
+        case "gainscan":
+            argument == "stop" ? app.gainScan.stop() : app.gainScan.start(library: library)
+        case "crossfade":
+            // crossfade <seconds>: Settings → Playback → Crossfade (0 is off).
+            app.settings.crossfade = Double(argument) ?? 0
+            player.setCrossfade(app.settings.crossfade)
         case "mem":
             DebugLog.log("memory: \(Self.footprintMB()) MB footprint, \(library.tracks.count) songs shown")
         case "searchbench":
@@ -478,6 +636,114 @@ final class DebugCommands {
 
     /// Saves each visible window as a PNG in .debug/shots, as AppKit draws it (Liquid Glass
     /// and other effects behind the window don't show).
+    /// dithertest: runs the volume code (RenderContext.applyVolume) on a very quiet tone, away
+    /// from the audio thread, and logs what comes out: at 100% the same samples, below that
+    /// whole steps of the output's bit depth, with an error that is noise and not distortion.
+    private static func ditherTest() {
+        let period = 100, periods = 4_000, frames = period * periods, buffer = 500
+        let volume: Float = 0.3
+        // A 441 Hz tone as a 16-bit file would hold it, 13.3 steps high: 4 steps after the volume.
+        let input: [Float] = (0..<frames).map { index in
+            Float((13.33 * sin(2 * Double.pi * Double(index % period) / Double(period))).rounded() / 32768)
+        }
+        func run(bits: Int, volume: Float, gain: [Float]? = nil) -> [Float] {
+            let context = RenderContext(ring: PCMRingBuffer(capacity: 4096), sampleRate: 44100)
+            context.setOutputBits(bits)
+            var left = input, right = input
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    var done = 0
+                    while done < frames {
+                        context.applyVolume(volume, gains: gain, gainCount: gain == nil ? 0 : buffer, left: l.baseAddress! + done, right: r.baseAddress! + done, frameCount: buffer)
+                        done += buffer
+                    }
+                }
+            }
+            return left
+        }
+        /// Past the first buffer (the ramp from 100%): the error in steps of `bits`, and how far
+        /// the average of all periods is from the true turned-down tone (what's left is distortion).
+        func report(_ name: String, _ output: [Float], bits: Int, rounded: Bool) {
+            let steps = Double(1 << (bits - 1))
+            var sum = 0.0, squares = 0.0, worst = 0.0, offGrid = 0, count = 0.0
+            var average = [Double](repeating: 0, count: period)
+            for index in buffer..<frames {
+                var value = Double(output[index]) * steps
+                if rounded { value = value.rounded() }     // what an output does with extra bits
+                if value != value.rounded() { offGrid += 1 }
+                let error = value - Double(input[index]) * Double(volume) * steps
+                sum += error; squares += error * error; worst = max(worst, abs(error)); count += 1
+                average[index % period] += value
+            }
+            var residual = 0.0
+            let perSlot = Double(frames - buffer) / Double(period)
+            for slot in 0..<period {
+                let error = average[slot] / perSlot - Double(input[slot]) * Double(volume) * steps
+                residual += error * error
+            }
+            DebugLog.log(String(format: "dithertest %@: %d samples off the %d-bit steps, error mean %.4f, variance %.4f, largest %.3f steps, distortion left after averaging %.4f steps RMS",
+                                name, offGrid, bits, sum / count, squares / count - (sum / count) * (sum / count), worst, (residual / Double(period)).squareRoot()))
+        }
+        let untouched = run(bits: 16, volume: 1)
+        DebugLog.log("dithertest 100%: \(untouched == input ? "every sample identical to the file" : "SAMPLES CHANGED")")
+        report("30% on a 16-bit output, dithered", run(bits: 16, volume: volume), bits: 16, rounded: false)
+        report("30% on a 16-bit output, no dither (as before)", run(bits: 0, volume: volume), bits: 16, rounded: true)
+        report("30% on a 24-bit output, dithered", run(bits: 24, volume: volume), bits: 24, rounded: false)
+        report("30% on a 24-bit output, no dither (as before)", run(bits: 0, volume: volume), bits: 24, rounded: true)
+        let wide = run(bits: 32, volume: volume)
+        let plain = input.map { $0 * volume }
+        DebugLog.log("dithertest 30% on a 32-bit output: \(Array(wide[buffer...]) == Array(plain[buffer...]) ? "plain volume, no dither" : "DIFFERS from the plain volume")")
+        // ReplayGain: a gain of 0.3 at 100% volume, and the same split into volume 0.6 × gain 0.5.
+        let gained = [Float](repeating: volume, count: buffer)
+        report("ReplayGain at 30% on a 16-bit output, dithered", run(bits: 16, volume: 1, gain: gained), bits: 16, rounded: false)
+        report("ReplayGain at 30% on a 24-bit output, dithered", run(bits: 24, volume: 1, gain: gained), bits: 24, rounded: false)
+        report("volume 60% × ReplayGain at 50%, 16-bit, dithered", run(bits: 16, volume: 0.6, gain: [Float](repeating: 0.5, count: buffer)), bits: 16, rounded: false)
+        let half = buffer / 2
+        let joined = run(bits: 16, volume: 1, gain: (0..<buffer).map { $0 < half ? 1 : 0.5 })
+        let untagged = joined.indices.filter { $0 % buffer < half }
+        DebugLog.log("dithertest a song without tags next to one with: \(untagged.allSatisfy { joined[$0] == input[$0] } ? "its samples identical to the file" : "SAMPLES CHANGED")")
+        let muted = run(bits: 16, volume: 0)
+        DebugLog.log("dithertest muted: \(muted[buffer...].allSatisfy { $0 == 0 } ? "silence stays silence" : "NOISE WHILE MUTED")")
+    }
+
+    private static func mouse(in title: String, _ words: [String]) {
+        let numbers = words.compactMap { Double($0) }
+        guard let window = NSApplication.shared.windows.first(where: { $0.title == title && $0.isVisible }), let frame = window.contentView?.superview?.bounds, numbers.count >= 2 else {
+            DebugLog.log("mouse: no visible window \(title) (\(NSApplication.shared.windows.filter(\.isVisible).map(\.title)))")
+            return
+        }
+        let start = CGPoint(x: numbers[0], y: frame.height - numbers[1])
+        let end = numbers.count >= 4 ? CGPoint(x: numbers[2], y: frame.height - numbers[3]) : start
+        func send(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int) {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1) else { return }
+            // Through the queue, so controls that track the mouse themselves see the rest of it.
+            NSApplication.shared.postEvent(event, atStart: false)
+        }
+        // A click in a window that isn't in front only brings it there.
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            for click in 1...(words.contains("double") ? 2 : 1) {
+                send(.leftMouseDown, start, clicks: click)
+                try? await Task.sleep(for: .milliseconds(30))
+                if end != start {
+                    for step in 1...10 {
+                        let part = CGFloat(step) / 10
+                        send(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part), clicks: click)
+                        try? await Task.sleep(for: .milliseconds(16))
+                    }
+                }
+                send(.leftMouseUp, end, clicks: click)
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            let equalizer = DebugCommands.shared.app?.settings.equalizer
+            DebugLog.log("mouse: done in \(title), app active \(NSApplication.shared.isActive), key window \(window.isKeyWindow); equalizer \(equalizer?.isOn == true ? "on" : "off") \(equalizer?.gains ?? [])")
+        }
+    }
+
     private static func snapshotWindows(name: String) {
         let folder = DebugLog.folder.appending(path: "shots", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -535,8 +801,8 @@ final class DebugCommands {
         }
         var tracks: [Track] = []
         for (index, file) in files.enumerated() {
-            if var track = await LibraryScanner.readTrack(file, existing: nil, now: Date().timeIntervalSince1970) {
-                track.rowID = -Int64(index + 1)
+            for var track in await LibraryScanner.readTracks(file, known: [:], now: Date().timeIntervalSince1970) {
+                track.rowID = -Int64(index * 100 + tracks.count + 1)
                 tracks.append(track)
             }
         }
@@ -573,6 +839,63 @@ final class DebugCommands {
                 DebugLog.log("bench: decoded \(String(format: "%.1f", audioSeconds)) s of audio in \(String(format: "%.2f", seconds)) s (\(Int(audioSeconds / max(seconds, 0.001)))× real time)")
             } catch {
                 DebugLog.log("bench: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Decodes a file and a WAV of what it should be, whole and after seeks, and says how far
+    /// apart they are: nothing for a lossless format, the coding noise for a lossy one.
+    nonisolated static func compare(_ path: String, with reference: String) {
+        Task.detached(priority: .userInitiated) {
+            func samples(_ decoder: AudioDecoder, _ limit: Int = .max) throws -> [[Float]] {
+                var result = [[Float]](repeating: [], count: decoder.channelCount)
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: decoder.processingFormat, frameCapacity: 4096) else { return result }
+                while result[0].count < limit {
+                    let frames = try decoder.read(into: buffer, frames: AVAudioFrameCount(min(4096, limit - result[0].count)))
+                    if frames == 0 { break }
+                    for channel in result.indices {
+                        result[channel] += UnsafeBufferPointer(start: buffer.floatChannelData![channel], count: frames)
+                    }
+                }
+                return result
+            }
+            let name = (path as NSString).lastPathComponent
+            do {
+                let decoder = try DecoderFactory.open(URL(fileURLWithPath: path))
+                let right = try samples(AppleAudioDecoder(url: URL(fileURLWithPath: reference)))
+                let started = Date()
+                let got = try samples(decoder)
+                let seconds = Date().timeIntervalSince(started)
+                var worst: Float = 0
+                var noise = 0.0
+                var signal = 0.0
+                for channel in 0..<min(got.count, right.count) {
+                    for index in 0..<min(got[channel].count, right[channel].count) {
+                        let difference = got[channel][index] - right[channel][index]
+                        worst = max(worst, abs(difference))
+                        noise += Double(difference * difference)
+                        signal += Double(right[channel][index] * right[channel][index])
+                    }
+                }
+                var wrongSeeks = 0
+                var worstSeek: Float = 0
+                for step in 0..<60 {
+                    let frame = decoder.lengthFrames * Int64((step * 37) % 60) / 60 + Int64(step * 7)
+                    try decoder.seek(to: frame)
+                    let part = try samples(decoder, 5000)
+                    let expected = min(5000, Int(decoder.lengthFrames - frame))
+                    var most: Float = part[0].count == expected ? 0 : 9
+                    for index in 0..<min(part[0].count, got[0].count - Int(frame)) {
+                        most = max(most, abs(part[0][index] - got[0][Int(frame) + index]))
+                    }
+                    if most > 0 { wrongSeeks += 1 }
+                    worstSeek = max(worstSeek, most)
+                }
+                DebugLog.log("compare: \(name): \(got[0].count) frames (header \(decoder.lengthFrames), reference \(right[0].count)), largest difference \(worst), "
+                    + "signal to noise \(noise == 0 ? "exact" : String(format: "%.1f dB", 10 * log10(signal / noise))), seeks that differ \(wrongSeeks) of 60 by at most \(worstSeek), "
+                    + "\(Int(Double(got[0].count) / decoder.sampleRate / max(seconds, 0.0001)))× real time")
+            } catch {
+                DebugLog.log("compare: \(name): \(error.localizedDescription)")
             }
         }
     }

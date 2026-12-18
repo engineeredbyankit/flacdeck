@@ -70,6 +70,7 @@ struct SongMenu: View {
     let tracks: [Track]
     @Environment(PlayerController.self) private var player
     @Environment(PlaylistModel.self) private var playlists
+    @Environment(FavoritesModel.self) private var favorites
     @Environment(LibraryModel.self) private var library
     @Environment(UIState.self) private var ui
 
@@ -84,20 +85,29 @@ struct SongMenu: View {
                 player.addToQueue(tracks)
             }
             .disabled(!anyAvailable)
-            Menu("Add to Playlist") {
-                ForEach(playlists.playlists) { playlist in
-                    Button(playlist.name) {
-                        playlists.add(paths: tracks.map(\.path), to: playlist.id)
+            // Songs opened from outside the library (Finder) can't go in playlists or Favorites.
+            let inLibrary = tracks.filter(\.isInLibrary)
+            if !inLibrary.isEmpty {
+                // Several songs: Remove only when every one of them is a favorite.
+                let allFavorites = inLibrary.allSatisfy(favorites.contains)
+                Button(allFavorites ? "Remove from Favorites" : "Add to Favorites") {
+                    favorites.set(!allFavorites, for: inLibrary)
+                }
+                Menu("Add to Playlist") {
+                    ForEach(playlists.playlists) { playlist in
+                        Button(playlist.name) {
+                            playlists.add(paths: inLibrary.map(\.path), to: playlist.id)
+                        }
+                    }
+                    if !playlists.playlists.isEmpty {
+                        Divider()
+                    }
+                    Button("New Playlist") {
+                        playlists.create(named: "New Playlist", paths: inLibrary.map(\.path))
                     }
                 }
-                if !playlists.playlists.isEmpty {
-                    Divider()
-                }
-                Button("New Playlist") {
-                    playlists.create(named: "New Playlist", paths: tracks.map(\.path))
-                }
             }
-            if tracks.count == 1 {
+            if tracks.count == 1, first.isInLibrary {
                 Divider()
                 if let album = library.album(of: first) {
                     Button("Go to Album") {
@@ -123,13 +133,21 @@ struct SongMenu: View {
                 }
             }
             Divider()
+            if tracks.count == 1 {
+                Button("Get Info") {
+                    ui.infoTrack = first
+                }
+                Button("Import Lyrics File…") {
+                    AppModel.shared.importLyrics(for: first)
+                }
+            }
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting(tracks.filter(library.isAvailable).map(\.url))
             }
             .disabled(!anyAvailable)
             Button("Copy File Path") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(tracks.map(\.path).joined(separator: "\n"), forType: .string)
+                NSPasteboard.general.setString(tracks.map(\.filePath).joined(separator: "\n"), forType: .string)
             }
             .disabled(first.path.isEmpty)
         }

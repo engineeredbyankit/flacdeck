@@ -19,8 +19,10 @@ struct FoldersView: View {
                 } else if library.isLoaded {
                     ContentUnavailableView("No music folder", systemImage: "folder",
                                            description: Text("Choose the folder with your music to see it here."))
+                        .mainToolbar()
                 } else {
                     ProgressView()
+                        .mainToolbar()
                 }
             }
             .navigationDestination(for: String.self) { folderPath in
@@ -30,6 +32,7 @@ struct FoldersView: View {
                     FolderContentView(folder: folder, isRoot: false, open: open, backTitle: library.parentTitle(of: folderPath))
                 } else {
                     ContentUnavailableView("Folder not found", systemImage: "folder.badge.questionmark")
+                        .mainToolbar()
                 }
             }
         }

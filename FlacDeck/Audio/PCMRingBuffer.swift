@@ -10,6 +10,8 @@ nonisolated final class PCMRingBuffer: @unchecked Sendable {
     let capacity: Int
     private let left: UnsafeMutablePointer<Float>
     private let right: UnsafeMutablePointer<Float>
+    /// The gain of each frame (ReplayGain), applied by the audio thread. 1 leaves it as it is.
+    private let gain: UnsafeMutablePointer<Float>
     // Unmanaged atomics (no reference counting on the audio thread), freed in deinit.
     private let writePosition = UnsafeAtomic<Int64>.create(0)
     private let readPosition = UnsafeAtomic<Int64>.create(0)
@@ -23,11 +25,14 @@ nonisolated final class PCMRingBuffer: @unchecked Sendable {
         left.initialize(repeating: 0, count: self.capacity)
         right = .allocate(capacity: self.capacity)
         right.initialize(repeating: 0, count: self.capacity)
+        gain = .allocate(capacity: self.capacity)
+        gain.initialize(repeating: 1, count: self.capacity)
     }
 
     deinit {
         left.deallocate()
         right.deallocate()
+        gain.deallocate()
         writePosition.destroy()
         readPosition.destroy()
         producerFinished.destroy()
@@ -44,7 +49,7 @@ nonisolated final class PCMRingBuffer: @unchecked Sendable {
     }
 
     /// Writer side. Copies up to `count` frames and returns how many fit.
-    func write(left sourceLeft: UnsafePointer<Float>, right sourceRight: UnsafePointer<Float>, count: Int) -> Int {
+    func write(left sourceLeft: UnsafePointer<Float>, right sourceRight: UnsafePointer<Float>, gains sourceGain: UnsafePointer<Float>, count: Int) -> Int {
         let write = writePosition.load(ordering: .relaxed)
         let read = readPosition.load(ordering: .acquiring)
         let free = capacity - Int(write - read)
@@ -54,16 +59,18 @@ nonisolated final class PCMRingBuffer: @unchecked Sendable {
         let firstPart = min(frames, capacity - start)
         (left + start).update(from: sourceLeft, count: firstPart)
         (right + start).update(from: sourceRight, count: firstPart)
+        (gain + start).update(from: sourceGain, count: firstPart)
         if frames > firstPart {
             left.update(from: sourceLeft + firstPart, count: frames - firstPart)
             right.update(from: sourceRight + firstPart, count: frames - firstPart)
+            gain.update(from: sourceGain + firstPart, count: frames - firstPart)
         }
         writePosition.store(write + Int64(frames), ordering: .releasing)
         return frames
     }
 
     /// Reader side (audio thread). Copies up to `count` frames and returns how many were there.
-    func read(left destinationLeft: UnsafeMutablePointer<Float>, right destinationRight: UnsafeMutablePointer<Float>, count: Int) -> Int {
+    func read(left destinationLeft: UnsafeMutablePointer<Float>, right destinationRight: UnsafeMutablePointer<Float>, gains destinationGain: UnsafeMutablePointer<Float>, count: Int) -> Int {
         let read = readPosition.load(ordering: .relaxed)
         let write = writePosition.load(ordering: .acquiring)
         let frames = min(count, Int(write - read))
@@ -72,9 +79,11 @@ nonisolated final class PCMRingBuffer: @unchecked Sendable {
         let firstPart = min(frames, capacity - start)
         destinationLeft.update(from: left + start, count: firstPart)
         destinationRight.update(from: right + start, count: firstPart)
+        destinationGain.update(from: gain + start, count: firstPart)
         if frames > firstPart {
             (destinationLeft + firstPart).update(from: left, count: frames - firstPart)
             (destinationRight + firstPart).update(from: right, count: frames - firstPart)
+            (destinationGain + firstPart).update(from: gain, count: frames - firstPart)
         }
         readPosition.store(read + Int64(frames), ordering: .releasing)
         return frames

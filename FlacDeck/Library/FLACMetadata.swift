@@ -100,7 +100,8 @@ nonisolated struct FLACMetadata: Sendable {
         md5 = Data(bytes[18..<34])
     }
 
-    private mutating func parseVorbisComment(_ bytes: [UInt8]) {
+    /// Also the tags of Opus and Ogg Vorbis files, which are the same.
+    mutating func parseVorbisComment(_ bytes: [UInt8]) {
         var index = 0
         func readUInt32() -> Int? {
             guard index + 4 <= bytes.count else { return nil }
@@ -123,7 +124,7 @@ nonisolated struct FLACMetadata: Sendable {
         }
     }
 
-    private static func parsePicture(_ bytes: [UInt8]) -> Picture? {
+    static func parsePicture(_ bytes: [UInt8]) -> Picture? {
         var index = 0
         func readUInt32() -> Int? {
             guard index + 4 <= bytes.count else { return nil }

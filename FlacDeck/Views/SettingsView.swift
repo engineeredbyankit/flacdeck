@@ -21,7 +21,9 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .lyrics: LyricsSettings()
             case .library: LibrarySettings()
+            case .playback: PlaybackSettings()
             case .sound: SoundSettings()
+            case .equalizer: EqualizerView()
             }
         }
         .frame(width: 560)
@@ -35,7 +37,9 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     case general
     case lyrics
     case library
+    case playback
     case sound
+    case equalizer
 
     var id: String { rawValue }
 
@@ -44,7 +48,9 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "General"
         case .lyrics: "Lyrics"
         case .library: "Library"
+        case .playback: "Playback"
         case .sound: "Sound"
+        case .equalizer: "Equalizer"
         }
     }
 
@@ -53,7 +59,9 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "slider.horizontal.3"
         case .lyrics: "quote.bubble"
         case .library: "folder"
+        case .playback: "play.circle"
         case .sound: "hifispeaker"
+        case .equalizer: "slider.vertical.3"
         }
     }
 }
@@ -123,6 +131,8 @@ private struct GeneralSettings: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Updates.self) private var updates
     @Environment(\.colorScheme) private var scheme
+    @State private var isDefaultPlayer = DefaultPlayer.isDefault
+    @State private var defaultPlayerNote: String?
 
     var body: some View {
         @Bindable var settings = settings
@@ -167,6 +177,16 @@ private struct GeneralSettings: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(palette.chipBorder, lineWidth: 1))
+            }
+            SettingRow(title: "Music files", help: defaultPlayerNote ?? "Finder then opens FLAC, MP3, M4A, WAV and every other kind of file FlacDeck plays with it when you double-click them. To change it back, pick a file in Finder, choose Get Info, and set Open with.") {
+                Button(isDefaultPlayer ? "FlacDeck Is the Default Player" : "Make FlacDeck the Default Player") {
+                    Task {
+                        let refused = await DefaultPlayer.makeDefault()
+                        isDefaultPlayer = DefaultPlayer.isDefault
+                        defaultPlayerNote = refused == 0 ? nil : "macOS didn't change \(refused) of the \(DefaultPlayer.types.count) file types. You can set them in Finder: pick a file, choose Get Info, and set Open with."
+                    }
+                }
+                .disabled(isDefaultPlayer)
             }
             SettingRow(title: "Updates", help: "Once a day FlacDeck looks at its GitHub page for a new version, and asks before it installs one.") {
                 HStack(spacing: 12) {
@@ -416,18 +436,17 @@ private struct SoundSettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Output") {
-                    Text(player.outputName.isEmpty ? "Follows your Mac's output" : player.outputName)
-                        .foregroundStyle(.secondary)
+                Picker("Output", selection: .output(settings, player)) {
+                    OutputChoices()
                 }
-                Text("FlacDeck plays through whatever output your Mac uses. It switches the output to each song's sample rate and to the most bits it has (24 or 32), so nothing is resampled or cut down when the output supports the song's rate, and puts both back when you quit. FlacDeck's volume bar is your Mac's volume, so it moves with the volume keys, and FlacDeck sends the music untouched. On outputs whose volume macOS can't set, like some USB DACs, the bar is FlacDeck's own volume: at 100% the music plays untouched, below that FlacDeck turns it down.")
+                Text("FlacDeck plays through whatever output your Mac uses, or only through the one you pick here or with the speaker button next to the volume: your DAC for the music, the Mac's speakers for everything else. While the one you picked isn't connected, FlacDeck uses the Mac's output. It switches the output to each song's sample rate and to the most bits it has (24 or 32), so nothing is resampled or cut down when the output supports the song's rate, and puts both back when you quit. The volume bar is the output's own volume in macOS (for the Mac's output, the one the volume keys change), and FlacDeck sends the music untouched. On outputs whose volume macOS can't set, like some USB DACs, the bar is FlacDeck's own volume: at 100% the music plays untouched, below that FlacDeck turns it down.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Section {
                 Picker("Silence after a rate change", selection: silence) {
                     ForEach(AppSettings.rateChangeSilenceChoices, id: \.self) { seconds in
-                        Text(Self.silenceLabel(seconds)).tag(seconds)
+                        Text(secondsLabel(seconds)).tag(seconds)
                     }
                 }
                 Text("Some DACs need a moment to switch to a new sample rate, and cut the first notes of a song or pop. FlacDeck can play a little silence first, only when the rate changes.")
@@ -456,6 +475,7 @@ private struct SoundSettings: View {
         )
     }
 
+
     private var silence: Binding<Double> {
         Binding(
             get: { settings.rateChangeSilence },
@@ -466,8 +486,93 @@ private struct SoundSettings: View {
         )
     }
 
-    private static func silenceLabel(_ seconds: Double) -> String {
-        seconds == 0 ? "Off" : "\(seconds.formatted()) s"
+}
+
+private func secondsLabel(_ seconds: Double) -> String {
+    seconds == 0 ? "Off" : "\(seconds.formatted()) s"
+}
+
+/// Settings → Playback: what FlacDeck does between songs, and how loud each one plays.
+private struct PlaybackSettings: View {
+    @Environment(AppModel.self) private var app
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Crossfade", selection: crossfade) {
+                    ForEach(AppSettings.crossfadeChoices, id: \.self) { seconds in
+                        Text(secondsLabel(seconds)).tag(seconds)
+                    }
+                }
+                Text("The end of a song fades into the start of the next. Songs that follow each other on an album still play as they were made, without a fade, and so do songs at different sample rates. Only the fade itself isn't bit-perfect.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("ReplayGain") {
+                    SegmentedChoice(selection: replayGain, options: ReplayGainMode.allCases.map {
+                        ChoiceOption(value: $0, title: $0.title)
+                    }, metal: true)
+                }
+                Text("Plays songs about equally loud, using the ReplayGain tags in their files. Track evens out every song, Album keeps the quiet and loud songs of an album as they are. Songs without the tags play as they are, and no song is turned up so far that it clips. While it's on, songs with the tags aren't bit-perfect.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("Songs without the tags") {
+                    HStack(spacing: 10) {
+                        if !scanStatus.isEmpty {
+                            Text(scanStatus)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        if app.gainScan.isRunning {
+                            Button("Stop") { app.gainScan.stop() }
+                        } else {
+                            Button("Scan") { app.gainScan.start(library: app.library) }
+                        }
+                    }
+                }
+                Text("FlacDeck can measure how loud the songs without ReplayGain tags are, so ReplayGain works for them too. The result stays in FlacDeck's library, your files aren't changed. Songs measured before are skipped, so scan again after adding music.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var scanStatus: String {
+        switch app.gainScan.state {
+        case .idle: ""
+        case .looking: "Looking through your songs…"
+        case .measuring(let done, let total): "\(done.formatted()) of \(total.formatted())"
+        case .finished(let measured, let unreadable):
+            (measured == 0 ? "No new songs to measure" : "\(measured.formatted()) \(measured == 1 ? "song" : "songs") measured")
+                + (unreadable > 0 ? ", \(unreadable.formatted()) unreadable" : "")
+        }
+    }
+
+    private var crossfade: Binding<Double> {
+        Binding(
+            get: { settings.crossfade },
+            set: { seconds in
+                settings.crossfade = seconds
+                player.setCrossfade(seconds)
+            }
+        )
+    }
+    private var replayGain: Binding<ReplayGainMode> {
+        Binding(
+            get: { settings.replayGain },
+            set: { mode in
+                settings.replayGain = mode
+                player.setReplayGain(mode)
+            }
+        )
     }
 }
 

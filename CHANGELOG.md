@@ -2,6 +2,31 @@
 
 What changed in each version of FlacDeck. The DMGs are on the [Releases](https://github.com/engineeredbyankit/flacdeck/releases) page.
 
+## 1.3 (2026-12-19)
+
+- Equalizer in Settings, off by default: ten faders, bass and treble knobs, a live curve, normal presets, popular ones people share online, and your own. It turns the music down by as much as the curve goes up, so nothing clips
+- Import equalizer settings: presets from Poweramp, EasyEffects, Rockbox and foobar2000, AutoEq's settings for your headphones, and filters from Equalizer APO and Room EQ Wizard
+- Import Lyrics File… in a song's right-click menu and in the lyrics menu, for .lrc and .txt files
+- Opus, Ogg Vorbis, Monkey's Audio (APE), WavPack and DSD (DSF and DFF) files play, with their tags, covers, lyrics and ReplayGain. APE and WavPack play bit for bit, DSD is converted to PCM at 88.2 or 96 kHz
+- Output picker: the speaker button next to the volume and in Settings → Sound. FlacDeck can play through your DAC while the rest of the Mac uses another output
+- CUE sheets: an album in one file shows and plays as its songs, from a .cue next to it or a CUESHEET tag
+- Crossfade in Settings → Playback, 2 to 12 seconds, off by default. Songs that follow each other on an album play without a fade, and so do songs at different sample rates
+- Favorites: a heart in the player bar, on Now Playing and in the right-click menu, and a Favorites page in the sidebar and the View menu (⌘5), newest first
+- Open With: FlacDeck is in Finder's Open With menu for every format it plays, and Settings → General can make it the default player. Files that aren't in a music folder play without being added to the library
+- Drag songs or folders from Finder onto the window, the mini player or the Dock icon to play them
+- Import Playlist… and Export… for M3U8 and M3U playlists. After an import it says how many songs aren't in the library
+- Save Up Next as a playlist, in the same order
+- Get Info on a song: format, sample rate, bit depth, size, path and every tag in the file
+- ReplayGain in the new Settings → Playback (off by default), by track or by album. Nothing clips
+- ReplayGain for songs without the tags: Scan in Settings → Playback measures them. The result stays in FlacDeck's library, your files aren't changed. Without a scan they play as they are
+- FlacDeck's own volume, on outputs whose volume macOS can't set, is dithered at the output's bit depth. At 100% the music still plays untouched
+- The sleep timer only counts while music plays
+- Now Playing says "Switching to 96 kHz…" while the output changes its sample rate
+- Shuffle and repeat have their own color when they're on, and the mini player has both
+- The sleep timer, mini player and light/dark buttons also show on folder, album and artist pages
+- New dark app icon
+- Playlists can hold the same song more than once
+
 ## 1.2 (2026-11-29)
 
 - More than one music folder, on any drive: Add Folder… in Settings → Library, and each folder is watched
