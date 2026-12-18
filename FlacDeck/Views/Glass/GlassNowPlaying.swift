@@ -1,65 +1,142 @@
 import SwiftUI
 
-/// Now Playing in the Liquid Glass look: big cover, controls and quality on the left; lyrics and Up
-/// Next on the right.
+/// Now Playing in the Liquid Glass look: the cover with the controls under it, large lyrics, and
+/// Up Next on a silver card. In a wide window all three stand side by side, otherwise the lyrics
+/// are above Up Next.
 struct GlassNowPlaying: View {
     let track: Track
     @Environment(AppSettings.self) private var settings
+    /// How high the song's name, artist and album are: a long name takes two lines, and the cover
+    /// gives up the room, so a long note at the bottom still shows.
+    @State private var songHeight: CGFloat = 72
 
     var body: some View {
         GeometryReader { geometry in
-            let wide = geometry.size.width > 760
-            let byHeight = geometry.size.height - 330
-            let byWidth = wide ? geometry.size.width * 0.36 : geometry.size.width - 96
-            let side = max(200, min(byHeight, byWidth, 440))
-            HStack(alignment: .top, spacing: 52) {
-                GlassNowPlayingMain(track: track, coverSide: side)
-                    .frame(width: side)
-                if wide {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if settings.showLyrics {
-                            LyricsPanel(track: track)
-                                .frame(maxHeight: .infinity)
-                        }
-                        UpNextList(fillsHeight: !settings.showLyrics)
-                            .frame(maxHeight: settings.showLyrics ? nil : .infinity, alignment: .top)
+            let width = geometry.size.width
+            let height = geometry.size.height
+            // In a low window the song goes beside the cover, so the cover isn't tiny.
+            let isLow = height < 600
+            let side = isLow ? 148 : max(220, min(height - songHeight - GlassNowPlayingMain.controlsHeight, width * 0.40, 600))
+            let column = isLow ? max(310, min(width * 0.40, 400)) : max(side, 290)
+            let threeColumns = width > 1180 && settings.showLyrics
+            HStack(alignment: .top, spacing: width < 840 ? 32 : 44) {
+                // It scrolls only when a long note or title needs more room than there is.
+                ScrollView {
+                    GlassNowPlayingMain(track: track, coverSide: side, isLow: isLow, songHeight: $songHeight)
+                        .frame(width: column)
+                        .padding(.bottom, 16)
+                }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+                // The cover's glow reaches past the column.
+                .scrollClipDisabled()
+                .frame(width: column)
+                if threeColumns {
+                    VStack(alignment: .leading, spacing: 14) {
+                        lyrics
+                        GlassNotice()
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.bottom, 24)
+                    GlassUpNext(maxHeight: height - 28)
+                        .frame(width: min(width * 0.28, 440))
+                } else {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if settings.showLyrics {
+                            lyrics
+                        }
+                        // Takes its room from the lyrics, so the controls stay where they are.
+                        GlassNotice()
+                        GlassUpNext(maxHeight: settings.showLyrics ? max(250, min(height * 0.56, 480)) : height - 28)
+                        if !settings.showLyrics {
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .padding(.bottom, 24)
                 }
             }
-            .padding(.leading, 48)
-            .padding(.trailing, 40)
-            .padding(.top, 6)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .pageEdges()
+            .padding(.top, settings.look.page.top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+
+    private var lyrics: some View {
+        LyricsPanel(track: track)
+            .environment(\.lyricSize, 26)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
 struct GlassNowPlayingMain: View {
     let track: Track
     let coverSide: CGFloat
+    /// The song's name beside the cover, for a low window.
+    let isLow: Bool
+    @Binding var songHeight: CGFloat
     @Environment(PlayerController.self) private var player
     @Environment(LibraryModel.self) private var library
     @Environment(UIState.self) private var ui
-    @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
     @State private var scrubTime: Double?
 
+    /// What's under the song's name: the controls, and a note about the sound on two lines, with
+    /// two more in the space below.
+    static let controlsHeight: CGFloat = 276
+
     var body: some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
+        let palette = Palette(scheme, glass: true)
         VStack(alignment: .leading, spacing: 0) {
-            LargeArtwork(track: track, side: coverSide)
+            if isLow {
+                HStack(spacing: 18) {
+                    LargeArtwork(track: track, side: coverSide)
+                    song(palette, size: 19, lines: 3)
+                }
+                .padding(.bottom, 4)
+            } else {
+                LargeArtwork(track: track, side: coverSide)
+                    .frame(maxWidth: .infinity)
+                song(palette, size: 25)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { songHeight = $0 }
+                    .padding(.top, 20)
+            }
+            SongProgressBar(height: 4, knob: 14) { time in
+                scrubTime = time
+            }
+            .padding(.top, 14)
+            HStack {
+                Text(Format.time(scrubTime ?? player.position))
+                Spacer()
+                Text("-" + Format.time(max(player.duration - (scrubTime ?? player.position), 0)))
+            }
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundStyle(palette.secondaryText)
+            .padding(.top, 2)
+            controls(palette)
+                .padding(.top, 4)
+            HStack(spacing: 10) {
+                VolumeBar(knob: 12, wide: true)
+                OutputMenu(size: 14)
+            }
+            .padding(.top, 10)
+            // Last in the column, so a long note about the sound moves nothing.
+            QualityLine(track: track, lines: nil)
+                .padding(.top, 12)
+        }
+    }
+
+    private func song(_ palette: Palette, size: CGFloat, lines: Int = 2) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(track.title)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: size, weight: .bold))
                     .tracking(-0.4)
                     .foregroundStyle(palette.text)
-                    .lineLimit(2)
+                    .lineLimit(lines)
+                    .help(track.title)
                 Spacer(minLength: 0)
                 HeartButton(track: track, size: 19)
             }
-            .padding(.top, 24)
             Button {
                 if let name = Catalog.artistNames(of: track).first {
                     ui.open(artist: Catalog.artistID(name))
@@ -72,7 +149,6 @@ struct GlassNowPlayingMain: View {
             }
             .buttonStyle(.plain)
             .help("Go to the artist")
-            .padding(.top, 2)
             Button {
                 if let album = library.album(of: track) {
                     ui.open(album: album.id)
@@ -86,28 +162,6 @@ struct GlassNowPlayingMain: View {
             .buttonStyle(.plain)
             .disabled(library.album(of: track) == nil)
             .help("Go to the album")
-            QualityLine(track: track)
-                .padding(.top, 14)
-            SongProgressBar(height: 4, knob: 14) { time in
-                scrubTime = time
-            }
-            .padding(.top, 18)
-            HStack {
-                Text(Format.time(scrubTime ?? player.position))
-                Spacer()
-                Text("-" + Format.time(max(player.duration - (scrubTime ?? player.position), 0)))
-            }
-            .font(.system(size: 11))
-            .monospacedDigit()
-            .foregroundStyle(palette.secondaryText)
-            .padding(.top, 2)
-            controls(palette)
-                .padding(.top, 10)
-            HStack(spacing: 10) {
-                VolumeBar(knob: 12, wide: true)
-                OutputMenu(size: 14)
-            }
-            .padding(.top, 12)
         }
     }
 
@@ -144,7 +198,7 @@ struct GlassNowPlayingMain: View {
             .help("Previous")
             .accessibilityLabel("Previous")
             Spacer(minLength: 0)
-            PlayPauseButton(diameter: 66)
+            PlayPauseButton(diameter: 64)
             Spacer(minLength: 0)
             Button {
                 player.next()
@@ -171,5 +225,26 @@ struct GlassNowPlayingMain: View {
             .accessibilityLabel("Repeat \(player.repeatMode.title)")
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// What the player has to say ("Couldn't find …"), all of it: in the player bar, and under the
+/// controls on Now Playing.
+struct GlassNotice: View {
+    @Environment(PlayerController.self) private var player
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let notice = player.notice {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: "exclamationmark.circle.fill")
+                Text(notice)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Palette(scheme, glass: true).warning)
+            .accessibilityElement(children: .combine)
+        }
     }
 }

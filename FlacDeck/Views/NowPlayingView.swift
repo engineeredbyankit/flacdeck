@@ -29,18 +29,22 @@ struct NowPlayingView: View {
 /// "Switching to 96 kHz…" while the output changes rate for the next song.
 struct QualityLine: View {
     let track: Track
+    /// How many lines a long note may take; nil for as many as it needs.
+    var lines: Int? = 2
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
         HStack(spacing: 9) {
             PlayingFormatChip(track: track)
             Text(Self.note(for: track, player: player))
                 .font(.system(size: 12))
                 .foregroundStyle(player.rateNote == nil || player.switchingToRate != nil
-                    ? Palette(scheme, glass: settings.isGlass).secondaryText : Color.orange)
-                .lineLimit(2)
+                    ? palette.secondaryText : palette.warning)
+                .lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: lines == nil)
         }
         .help(player.outputName.isEmpty ? "" : "Output: \(player.outputName)")
     }

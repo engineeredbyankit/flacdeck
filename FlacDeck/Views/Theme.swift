@@ -243,6 +243,7 @@ struct SongTint: ViewModifier {
 /// The window behind everything: pure black, silver, or Liquid Glass that shows the desktop.
 struct WindowBackground: ViewModifier {
     @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
     @Environment(\.colorScheme) private var scheme
 
     @ViewBuilder
@@ -251,7 +252,8 @@ struct WindowBackground: ViewModifier {
         if #available(macOS 15, *) {
             if settings.isGlass {
                 content.containerBackground(for: .window) {
-                    GlassBackground()
+                    GlassBackground(songColor: settings.glassColor == .song ? theme.coverColor(for: scheme) : nil,
+                                    isSong: settings.glassColor == .song)
                 }
             } else {
                 content.containerBackground(palette.windowBackground, for: .window)
@@ -265,22 +267,49 @@ struct WindowBackground: ViewModifier {
     }
 }
 
-/// Frosted glass that shows the desktop behind the window, blurred. Unlike SwiftUI's
-/// materials it stays glass when another app is in front (macOS flattens those to grey).
-/// In dark mode it's dimmed a little more, so white text reads over any wallpaper.
+/// The Liquid Glass window: nearly black, with some of the desktop's color at the top, fading out
+/// further down. In light mode the same on white. Unlike SwiftUI's materials it stays glass when
+/// another app is in front (macOS flattens those to grey).
 struct GlassBackground: View {
+    /// The playing song's color, when the glass takes its color from the song and the cover has one.
+    var songColor: Color?
+    /// The glass color is set to the playing song, so the desktop stays further back.
+    var isSong = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let isDark = scheme == .dark
+        let wash: Color = isDark ? .black : .white
+        let top = isDark ? (isSong ? 0.80 : 0.60) : (isSong ? 0.72 : 0.42)
+        let rest = isDark ? 0.955 : 0.86
         ZStack {
             VisualEffect()
-            if scheme == .dark {
-                Color.black.opacity(0.32)
-            } else {
-                Color.white.opacity(0.18)
+            VStack(spacing: 0) {
+                LinearGradient(stops: [
+                    .init(color: wash.opacity(top), location: 0),
+                    .init(color: wash.opacity(top + (rest - top) * 0.62), location: 0.5),
+                    .init(color: wash.opacity(rest), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: 400)
+                wash.opacity(rest)
+            }
+            if isSong {
+                ZStack {
+                    // One color with a mask each, so a new song's color fades in over the old one.
+                    song.opacity(isDark ? 0.42 : 0.30)
+                        .mask(RadialGradient(colors: [.black, .clear], center: UnitPoint(x: 0.22, y: 0), startRadius: 0, endRadius: 620))
+                    song.opacity(isDark ? 0.26 : 0.20)
+                        .hueRotation(.degrees(38))
+                        .mask(RadialGradient(colors: [.black, .clear], center: UnitPoint(x: 0.80, y: 0.02), startRadius: 0, endRadius: 520))
+                    song.opacity(isDark ? 0.14 : 0.10)
+                        .mask(RadialGradient(colors: [.black, .clear], center: UnitPoint(x: 0.6, y: 1.05), startRadius: 0, endRadius: 420))
+                }
+                .animation(.easeInOut(duration: 1.2), value: songColor)
             }
         }
     }
+
+    private var song: Color { songColor ?? .clear }
 }
 
 struct VisualEffect: NSViewRepresentable {
@@ -560,7 +589,6 @@ struct FormatChip: View {
 
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
-        let orange = settings.look == .studio ? StudioColors(scheme).warning : .orange
         Text(text)
             .font(.system(size: small ? 10 : 11, weight: .bold))
             .tracking(0.2)
@@ -568,10 +596,10 @@ struct FormatChip: View {
             .fixedSize()
             .padding(.horizontal, small ? 6 : 7)
             .padding(.vertical, small ? 2 : 3)
-            .foregroundStyle(warning ? orange : palette.text)
+            .foregroundStyle(warning ? palette.warning : palette.text)
             .overlay {
                 RoundedRectangle(cornerRadius: small ? 5 : 6, style: .continuous)
-                    .strokeBorder(warning ? orange.opacity(0.7) : palette.chipBorder, lineWidth: 1)
+                    .strokeBorder(warning ? palette.warning.opacity(0.7) : palette.chipBorder, lineWidth: 1)
             }
     }
 }

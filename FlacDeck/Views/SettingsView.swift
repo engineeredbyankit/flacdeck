@@ -19,6 +19,7 @@ struct SettingsView: View {
             .padding(.bottom, 2)
             switch page {
             case .general: GeneralSettings()
+            case .appearance: AppearanceSettings()
             case .lyrics: LyricsSettings()
             case .library: LibrarySettings()
             case .playback: PlaybackSettings()
@@ -35,6 +36,7 @@ struct SettingsView: View {
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general
+    case appearance
     case lyrics
     case library
     case playback
@@ -46,6 +48,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
+        case .appearance: "Appearance"
         case .lyrics: "Lyrics"
         case .library: "Library"
         case .playback: "Playback"
@@ -57,6 +60,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
+        case .appearance: "circle.lefthalf.filled"
         case .lyrics: "quote.bubble"
         case .library: "folder"
         case .playback: "play.circle"
@@ -83,7 +87,7 @@ private struct SettingsPageButton: View {
                 Text(page.title)
                     .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
             }
-            .frame(width: 66, height: 48)
+            .frame(width: 70, height: 48)
             .foregroundStyle(isSelected ? palette.text : palette.secondaryText)
             .background {
                 if isSelected {
@@ -139,42 +143,6 @@ private struct GeneralSettings: View {
         @Bindable var updates = updates
         let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 20) {
-            SettingRow(title: "Appearance", help: "Every look has a dark and a light version.") {
-                SegmentedChoice(selection: $settings.appearance, options: AppearanceMode.allCases.map {
-                    ChoiceOption(value: $0, title: $0.title)
-                }, metal: true)
-            }
-            SettingRow(title: "Look", help: AppSettings.glassAvailable
-                ? "Liquid Glass lets your desktop shine through. Gallery has the player on the left, Studio on the right, and both are solid."
-                : "Gallery has the player on the left, Studio on the right. Liquid Glass needs macOS 26.") {
-                SegmentedChoice(selection: Binding(get: { settings.look }, set: { settings.windowStyle = $0 }),
-                                options: WindowStyle.available.map { ChoiceOption(value: $0, title: $0.title) }, metal: true)
-            }
-            if settings.isGlass {
-                SettingRow(title: "Glass color", help: "Your wallpaper is calm and stays the same. The playing song changes with every cover.") {
-                    SegmentedChoice(selection: $settings.glassColor, options: GlassColor.allCases.map {
-                        ChoiceOption(value: $0, title: $0.title)
-                    }, metal: true)
-                }
-            }
-            SettingRow(title: "Accent", help: "Silver matches the FlacDeck icon. From the cover takes the playing song’s colors.") {
-                SegmentedChoice(selection: $settings.accent, options: AccentStyle.allCases.map {
-                    ChoiceOption(value: $0, title: $0.title)
-                }, metal: true)
-            }
-            SettingRow(title: "Folders", help: "How the Folders page shows your folders.") {
-                SegmentedChoice(selection: $settings.folderLayout, options: [
-                    ChoiceOption(value: FolderLayout.grid, title: "Grid"),
-                    ChoiceOption(value: FolderLayout.list, title: "List"),
-                ], metal: true)
-            }
-            Rectangle()
-                .fill(palette.line)
-                .frame(height: 1)
-            SettingRow(title: "Toolbar") {
-                Toggle("Show the light and dark button", isOn: $settings.showThemeButton)
-                    .toggleStyle(.checkbox)
-            }
             SettingRow(title: "Mini player", help: "Opens it from anywhere in the app. It floats above other windows and shows on every desktop.") {
                 Text("⌥⌘M")
                     .font(.system(size: 12, weight: .semibold))
@@ -209,6 +177,64 @@ private struct GeneralSettings: View {
                     Toggle("Count me as a FlacDeck user", isOn: $settings.shareUsageCount)
                         .toggleStyle(.checkbox)
                 }
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 18)
+        .padding(.bottom, 24)
+    }
+}
+
+/// How FlacDeck looks: dark or light, which of the three looks, and where its colors come from.
+private struct AppearanceSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+
+    var body: some View {
+        @Bindable var settings = settings
+        VStack(alignment: .leading, spacing: 20) {
+            SettingRow(title: "Appearance", help: "Every look has a dark and a light version.") {
+                SegmentedChoice(selection: $settings.appearance, options: AppearanceMode.allCases.map {
+                    ChoiceOption(value: $0, title: $0.title)
+                }, metal: true)
+            }
+            SettingRow(title: "Look", help: AppSettings.glassAvailable
+                ? "Liquid Glass lets your desktop shine through. Gallery has the player on the left, Studio on the right, and both are solid."
+                : "Gallery has the player on the left, Studio on the right. Liquid Glass needs macOS 26.") {
+                PreviewChoice(name: "Look", selection: Binding(get: { settings.look }, set: { settings.windowStyle = $0 }),
+                              options: WindowStyle.available.map { .init(value: $0, title: $0.title) }, width: 107) { look in
+                    LookPreview(look: look)
+                }
+            }
+            if settings.isGlass {
+                SettingRow(title: "Glass color") {
+                    PreviewChoice(name: "Glass color", selection: $settings.glassColor, options: GlassColor.allCases.map {
+                        .init(value: $0, title: $0.title, detail: $0 == .wallpaper ? "Calm, and always the same" : "Changes with every cover")
+                    }, width: 166) { color in
+                        if color == .wallpaper {
+                            GlassPreview(left: Color(hex: 0x4E86BC), right: Color(hex: 0x8458B8))
+                        } else {
+                            // The playing song's own color, when there is one.
+                            let song = theme.coverColor(for: .dark) ?? Color(hex: 0x3D50F0)
+                            GlassPreview(left: song, right: song.mix(with: Color(hex: 0xC8703A), amount: 0.6), tint: song)
+                        }
+                    }
+                }
+            }
+            SettingRow(title: "Accent", help: "Silver matches the FlacDeck icon. From the cover takes the playing song’s colors.") {
+                SegmentedChoice(selection: $settings.accent, options: AccentStyle.allCases.map {
+                    ChoiceOption(value: $0, title: $0.title)
+                }, metal: true)
+            }
+            SettingRow(title: "Folders", help: "How the Folders page shows your folders.") {
+                SegmentedChoice(selection: $settings.folderLayout, options: [
+                    ChoiceOption(value: FolderLayout.grid, title: "Grid"),
+                    ChoiceOption(value: FolderLayout.list, title: "List"),
+                ], metal: true)
+            }
+            SettingRow(title: "Toolbar") {
+                Toggle("Show the light and dark button", isOn: $settings.showThemeButton)
+                    .toggleStyle(.checkbox)
             }
         }
         .padding(.horizontal, 28)

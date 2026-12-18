@@ -17,6 +17,10 @@ extension Color {
 
 /// The colors for one look: dark or light, solid or Liquid Glass.
 struct Palette {
+    /// The desktop widget keeps its brighter greys: it sits on the wallpaper, not on the app's
+    /// nearly black glass.
+    private static let isWidget = Bundle.main.bundleURL.pathExtension == "appex"
+
     let isDark: Bool
     let isGlass: Bool
 
@@ -46,12 +50,12 @@ struct Palette {
 
     /// Artists, counts, times.
     var secondaryText: Color {
-        pick(dark: Color(hex: 0x9EA1A8), darkGlass: Color(hex: 0xE2E3E7), light: Color(hex: 0x5D6067), lightGlass: Color(hex: 0x3B3E45))
+        pick(dark: Color(hex: 0x9EA1A8), darkGlass: Color(hex: Self.isWidget ? 0xE2E3E7 : 0xBCC0C9), light: Color(hex: 0x5D6067), lightGlass: Color(hex: 0x3B3E45))
     }
 
     /// Hairlines between rows and around cards.
     var line: Color {
-        pick(dark: .white.opacity(0.10), darkGlass: .white.opacity(0.18), light: .black.opacity(0.085), lightGlass: .black.opacity(0.10))
+        pick(dark: .white.opacity(0.10), darkGlass: .white.opacity(Self.isWidget ? 0.18 : 0.12), light: .black.opacity(0.085), lightGlass: .black.opacity(0.10))
     }
 
     /// Raised surfaces: the sidebar, buttons, cards.
@@ -83,6 +87,11 @@ struct Palette {
     /// when off. (They used the accent, and the Silver accent next to grey looks almost the same.)
     var on: Color {
         pick(dark: Color(hex: 0x5EBBFF), darkGlass: Color(hex: 0x7CCBFF), light: Color(hex: 0x0A6FD8), lightGlass: Color(hex: 0x0560C4))
+    }
+
+    /// Notes that something isn't as it should be. A deeper orange in light mode, where the plain one is hard to read.
+    var warning: Color {
+        isDark ? .orange : Color(hex: 0xB4530A)
     }
 
     /// The empty part of a progress or volume bar.

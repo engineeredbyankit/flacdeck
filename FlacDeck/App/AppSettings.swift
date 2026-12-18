@@ -18,7 +18,7 @@ nonisolated enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// FlacDeck's three looks (Settings → General → Look). Each has its own layout, in Views/Glass,
+/// FlacDeck's three looks (Settings → Appearance → Look). Each has its own layout, in Views/Glass,
 /// Views/Gallery and Views/Studio; the pages' lists and everything under them are shared.
 nonisolated enum WindowStyle: String, CaseIterable, Identifiable, Sendable {
     /// Black and Liquid Glass, with a sidebar and a floating player bar. The default on macOS 26

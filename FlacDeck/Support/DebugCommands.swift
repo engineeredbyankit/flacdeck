@@ -224,6 +224,9 @@ final class DebugCommands {
             app.settings.windowStyle = WindowStyle(saved: argument) ?? .glass
         case "glasscolor":
             app.settings.glassColor = GlassColor(rawValue: argument) ?? .wallpaper
+        case "plainglass":
+            // plainglass on|off: Liquid Glass drawn as plain panels, which `shot` can show.
+            GlassDebug.shared.drawsPlain = argument == "on"
         case "type":
             // type <text>: what's in the search field.
             app.ui.searchText = argument

@@ -77,7 +77,7 @@ struct ArtistList: View {
                         }
                     }
                     .clearScrollBackground()
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 24)
                 case .gallery:
                     grid(artists) { GalleryArtistTile(artist: $0) }
                 case .studio:

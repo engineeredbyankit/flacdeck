@@ -55,7 +55,8 @@ nonisolated struct PageStyle: Sendable {
     var listEdge: CGFloat?
 
     static let glass = PageStyle(titleSize: 28, side: 40, top: 4, coverRadius: 10,
-                                 tileMinimum: 140, tileMaximum: 200, tileSpacing: 20, rowSpacing: 24)
+                                 tileMinimum: 140, tileMaximum: 200, tileSpacing: 20, rowSpacing: 24,
+                                 listEdge: 24)
     static let gallery = PageStyle(titleSize: 36, side: 32, top: 4, coverRadius: 12,
                                    tileMinimum: 150, tileMaximum: 220, tileSpacing: 20, rowSpacing: 24)
     static let studio = PageStyle(titleSize: 28, side: 28, top: 4, coverRadius: 10,
@@ -99,6 +100,7 @@ private struct PageFrame: ViewModifier {
                         .padding(.horizontal, 20)
                         .padding(.bottom, 16)
                 }
+                .softTopEdge()
                 .hidesToolbarTitle()
                 .mainToolbar()
         } else {
@@ -110,6 +112,16 @@ private struct PageFrame: ViewModifier {
 }
 
 extension View {
+    /// Content scrolls out under the toolbar softly, without a bar or a line over it.
+    @ViewBuilder
+    fileprivate func softTopEdge() -> some View {
+        if #available(macOS 26, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
     /// The look's free space left and right of a page.
     func pageEdges() -> some View {
         modifier(PageEdges())

@@ -11,6 +11,15 @@ struct MainToolbar: ViewModifier {
         content.toolbar {
             // Gallery and Studio have these buttons in their shells.
             if settings.isGlass {
+                if #available(macOS 26, *) {
+                    // On the sidebar's glass already, so without glass of its own.
+                    ToolbarItem(placement: .navigation) {
+                        GlassSidebarButton()
+                    }
+                    .sharedBackgroundVisibility(GlassSidebarState.shared.isShown ? .hidden : .automatic)
+                    // The others at the window's right edge, clear of the sidebar.
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     MainToolbarButtons()
                 }

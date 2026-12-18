@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// Lyrics for the playing song. Synced lyrics follow the song; clicking a line jumps to it.
 struct LyricsPanel: View {
     let track: Track
+    /// The size of synced lyrics in points; plain ones are a bit smaller.
     @Environment(LyricsStore.self) private var store
     @State private var pasting = false
 
@@ -157,6 +158,7 @@ struct LyricsLines: View {
                 .padding(.vertical, 24)
             }
             .scrollIndicators(.hidden)
+            .modifier(FadedEdges(isOn: settings.isGlass))
             .onChange(of: current) { _, newValue in
                 guard let newValue else { return }
                 withAnimation(.smooth(duration: 0.45)) {
@@ -183,6 +185,23 @@ struct LyricsLines: View {
             return AnyShapeStyle(palette.lyricPast)
         }
         return AnyShapeStyle(palette.lyricNext)
+    }
+}
+
+/// Lines fade out at the top and bottom instead of being cut through.
+private struct FadedEdges: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        content.mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [isOn ? .clear : .black, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 26)
+                Color.black
+                LinearGradient(colors: [.black, isOn ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 26)
+            }
+        }
     }
 }
 
