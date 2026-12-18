@@ -83,6 +83,11 @@ nonisolated extension Track {
     }
 
     /// "FLAC 24/96", "ALAC 16/44.1", "MP3 320k", "DSD64"
+    /// Better than a CD: more than 16 bits, a sample rate above 48 kHz, or DSD.
+    var isHiRes: Bool {
+        bitDepth > 16 || sampleRate > 48_000 || codec.hasPrefix("DSD")
+    }
+
     var formatSummary: String {
         if codec.hasPrefix("DSD") { return codec }
         if bitDepth > 0 && sampleRate > 0 {

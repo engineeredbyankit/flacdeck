@@ -33,7 +33,8 @@ struct SongTableView: NSViewRepresentable {
         table.backgroundColor = .clear
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = false
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        // The columns are fitted to the table's width in SongTableCoordinator.fitColumns.
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.gridStyleMask = []
 
         let columns: [(id: String, title: String, width: CGFloat, min: CGFloat, key: String?)] = [
@@ -70,7 +71,8 @@ struct SongTableView: NSViewRepresentable {
         menu.delegate = coordinator
         table.menu = menu
 
-        let scroll = NSScrollView()
+        let scroll = SongTableScrollView()
+        scroll.onWidthChange = { [weak coordinator] in coordinator?.fitColumns() }
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -97,6 +99,19 @@ struct SongTableView: NSViewRepresentable {
             coordinator.revealRequest = revealRequest
             coordinator.revealCurrent()
         }
+    }
+}
+
+/// Says when the table gets another width, so its columns can be fitted to it.
+final class SongTableScrollView: NSScrollView {
+    var onWidthChange: (() -> Void)?
+    private var lastWidth: CGFloat = 0
+
+    override func tile() {
+        super.tile()
+        guard abs(contentSize.width - lastWidth) > 0.5 else { return }
+        lastWidth = contentSize.width
+        onWidthChange?()
     }
 }
 
@@ -196,7 +211,7 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
             return cell
         case "format":
             let cell = (tableView.makeView(withIdentifier: identifier, owner: nil) as? ChipCell) ?? ChipCell(identifier: identifier)
-            cell.show(track.formatSummary, look: look)
+            cell.show(track.formatSummary, isHiRes: track.isHiRes, look: look)
             return cell
         default:
             let cell = (tableView.makeView(withIdentifier: identifier, owner: nil) as? TextCell) ?? TextCell(identifier: identifier)
@@ -222,6 +237,35 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         view.look = look
         view.isCurrentSong = rows.indices.contains(row) && rows[row].path == currentPath
         return view
+    }
+
+    // MARK: Columns
+
+    /// Shares the table's width between Title, Artist and Folder, in the proportions they have
+    /// (also after one was dragged), so the last column, Time, is always whole. Below their
+    /// smallest widths the table scrolls sideways.
+    func fitColumns() {
+        guard let table, let scroll = table.enclosingScrollView else { return }
+        let flexible = table.tableColumns.filter { $0.resizingMask.contains(.autoresizingMask) && $0.identifier.rawValue != "time" }
+        let taken = flexible.reduce(0) { $0 + $1.width }
+        guard taken > 0, let last = table.tableColumns.indices.last else { return }
+        // What the table itself adds around the columns (its inset and the spacing).
+        let extra = table.rect(ofColumn: last).maxX - table.tableColumns.reduce(0) { $0 + $1.width }
+        let margin = table.rect(ofColumn: 0).minX
+        let fixed = table.tableColumns.reduce(0) { $0 + $1.width } - taken
+        var space = scroll.contentSize.width - fixed - extra - margin
+        var rest = flexible
+        // Columns at their smallest width stay there, the others share what's left.
+        while let small = rest.first(where: { $0.width / rest.reduce(0) { $0 + $1.width } * space < $0.minWidth }) {
+            small.width = small.minWidth
+            space -= small.minWidth
+            rest.removeAll { $0 === small }
+            if rest.isEmpty { break }
+        }
+        let shared = rest.reduce(0) { $0 + $1.width }
+        for column in rest where shared > 0 {
+            column.width = (column.width / shared * space).rounded(.down)
+        }
     }
 
     // MARK: Playing song
@@ -551,7 +595,7 @@ final class CoverCell: NSTableCellView {
     }
 }
 
-/// "FLAC 24/96" in a thin outline.
+/// "FLAC 24/96" in a thin outline. Only hi-res songs get the outline, so they stand out.
 final class ChipCell: NSTableCellView {
     private let label = NSTextField(labelWithString: "")
     private let box = NSView()
@@ -583,9 +627,11 @@ final class ChipCell: NSTableCellView {
         fatalError("not used")
     }
 
-    func show(_ text: String, look: SongTableLook) {
+    func show(_ text: String, isHiRes: Bool, look: SongTableLook) {
         label.stringValue = text
-        label.textColor = look.secondaryText
+        label.font = .systemFont(ofSize: isHiRes ? 10 : 11, weight: isHiRes ? .bold : .regular)
+        label.textColor = isHiRes ? look.text : look.secondaryText
+        box.layer?.borderWidth = isHiRes ? 1 : 0
         box.layer?.borderColor = look.chipBorder.cgColor
     }
 }
