@@ -12,7 +12,7 @@ import Foundation
 ///     play <file or folder path> | playall | pause | resume | toggle | next | prev | stop
 ///     seek <seconds> | shuffle | repeat | rescan | reveal | view home|folders|songs|now|playlist <id>
 ///     search <text> | bench <file> | verify <file>|all
-///     theme system|light|dark | style standard|glass | layout grid|list | accent silver|cover | scrolltest
+///     theme system|light|dark | style glass|gallery|studio | glasscolor wallpaper|song | size <width> <height> | type <search text> | layout grid|list | accent silver|cover | scrolltest
 ///     view albums|artists | album <title> | artist <name> | volume <0-1>|mute | macvolume <0-1> | macmute on|off | pick <n> | sleep <minutes>|song|off|status
 ///     upnext | upnext move <from> <to> | upnext remove <index> | upnext clear | upnext add|next <title words> | shot [name]
 ///     lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists | widget [restart|cmd <command>] | watch on|off

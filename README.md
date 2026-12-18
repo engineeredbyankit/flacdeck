@@ -35,28 +35,20 @@ It plays FLAC, ALAC, MP3, AAC, WAV and AIFF, and also Opus, Ogg Vorbis, Monkey's
 - **ReplayGain** (Settings → Playback, off by default). Plays songs about equally loud, by track or by album, from the ReplayGain tags in your files. Songs without the tags play as they are, nothing is turned up so far that it clips, and Now Playing shows what it does to each song.
 - **Opens music from Finder.** FlacDeck is in Finder's Open With menu for every format it plays, and Settings can make it your default music player. Drag songs or folders from Finder onto the window, the mini player or the Dock icon and they play. A file that isn't in one of your music folders plays all the same, without being added to the library.
 - **Home** shows your week of listening, what you played last, what you play most and what you added recently.
-- **Favorites.** Click the heart in the player bar or on Now Playing, or right-click any song. They have their own page in the sidebar, newest first.
+- **Favorites.** Click the heart in the player bar or on Now Playing, or right-click any song. They have their own page, newest first.
 - **Get Info.** Right-click a song to see its format, sample rate, bit depth, size, path and every tag in the file.
 - **Playlists in and out.** File → Import Playlist reads M3U8 and M3U files from other players and says how many songs aren't in your library. Export writes a playlist as an M3U8 that other players open too. Only songs from a CUE sheet don't open in them, and FlacDeck says how many of those there are.
 - **Playlists**, a **mini player** that stays on top of other windows, and a **desktop widget** in four sizes. The widget's play button works even when FlacDeck is closed.
-- **Black and silver.** Pure black in dark mode, silver in light mode, with metal controls. On macOS 26 and later you can also pick Liquid Glass, in light and dark mode. The accent is silver, or it can take its color from the playing song's cover.
+- **Three looks.** Liquid Glass (macOS 26 and later) lets your wallpaper or the playing song color the window. Gallery puts the player on the left and big covers next to it. Studio keeps the player and Up Next on the right, always there. Each one has a dark and a light version with silver metal controls, and you switch in Settings whenever you like. The accent is silver, or it can take its color from the playing song's cover.
 - Media keys, headphone buttons and Control Center work, and it opens where you left off.
 
-## What's new in 1.3
+## What's new in 1.4
 
-- An equalizer with ten faders, bass and treble knobs, a live curve and lots of presets, off by default. It imports presets from Poweramp and settings for your headphones from AutoEq.
-- Import a lyrics file for a song.
-- Opus, Ogg Vorbis, APE, WavPack and DSD files play too.
-- Pick the output in FlacDeck: your DAC for music, the Mac's speakers for everything else.
-- Albums in one file with a CUE sheet show as separate songs.
-- Crossfade between songs, off by default.
-- Favorites, with a heart next to the song and a page in the sidebar.
-- Open music files from Finder, or drag songs and folders onto FlacDeck. It can be your default music player.
-- Import and export M3U8 playlists, and save Up Next as a playlist.
-- Get Info shows a song's format, path and every tag in the file.
-- ReplayGain in Settings → Playback (off by default), by track or by album, also for songs without the tags.
-- The sleep timer only counts while music plays.
-- A new dark app icon, shuffle and repeat in the mini player, and a clear color when they're on.
+- Three looks: Liquid Glass, Gallery and Studio. Pick one in Settings → General, in dark or light.
+- Liquid Glass takes its color from your wallpaper, or from the playing song.
+- A new Home with the last song big at the top, and a new Now Playing with bigger lyrics and Up Next.
+- Only hi-res songs have the box around their format in All Songs, so you spot them right away.
+- When another app stops using your output, the music goes back to its own sample rate by itself.
 
 Everything that changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 

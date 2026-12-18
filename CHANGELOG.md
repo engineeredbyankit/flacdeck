@@ -2,6 +2,21 @@
 
 What changed in each version of FlacDeck. The DMGs are on the [Releases](https://github.com/engineeredbyankit/flacdeck/releases) page.
 
+## 1.4 (2026-12-19)
+
+- Three looks to pick from in Settings → General, each with its own layout, in dark and light. Switching takes effect right away
+- Liquid Glass (macOS 26 and later, the default there): nearly black with the colors of your wallpaper, or of the playing song if you pick that in Settings → Glass color. A new Home with the last song big at the top, and a new Now Playing with bigger lyrics and Up Next in a silver card
+- Gallery (the default before macOS 26, and in place of Standard): the player and Up Next in a panel on the left, the sections as tabs along the top, and big covers
+- Studio: small section icons on the left, and the cover, controls and Up Next always on the right
+- A Playlists page with every playlist as a cover, in Gallery and Studio
+- All Songs: the Time column isn't cut off anymore, and only hi-res songs have the box around their format, so they stand out
+- Settings doesn't overlap the playlists at the bottom of the sidebar anymore, and New Playlist is the + next to Playlists
+- Page titles are at the same height on every page
+- When another app stops using the output, the note about it goes away after a few seconds and the song plays at its own sample rate again. It used to stay until FlacDeck was started again
+- Home doesn't show a playlist and the folder with the same name next to each other
+- Save… in Up Next is now called Save as Playlist
+- The logo inside FlacDeck is the dark one everywhere. The app icon still follows your Mac's icon style
+
 ## 1.3 (2026-12-19)
 
 - Equalizer in Settings, off by default: ten faders, bass and treble knobs, a live curve, normal presets, popular ones people share online, and your own. It turns the music down by as much as the curve goes up, so nothing clips
