@@ -26,12 +26,13 @@ struct AllSongsView: View {
                 look: SongTableLook(dark: scheme == .dark, glass: settings.isGlass),
                 revealRequest: ui.revealCurrentRequest,
                 revealOnOpen: ui.revealIsFresh,
+                dropsFolderWhenNarrow: settings.look == .studio,
                 onPlay: { rows, index in
                     player.play(rows, startAt: index, context: .allSongs)
                 },
                 makeMenu: menuItems(for:)
             )
-            .padding(.horizontal, settings.look.page.side - 12)
+            .padding(.horizontal, settings.look.page.listEdge ?? settings.look.page.side - 12)
         }
         .playerBarInset()
         .navigationTitle("All Songs")

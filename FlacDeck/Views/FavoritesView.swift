@@ -76,7 +76,7 @@ struct FavoritesView: View {
                     favorites.set(false, for: tracks.filter { selection.contains($0.path) })
                     selection = []
                 }
-                .padding(.horizontal, settings.look.page.side - 28)
+                .padding(.horizontal, settings.look.page.listEdge ?? settings.look.page.side - 28)
             }
         }
         .playerBarInset()

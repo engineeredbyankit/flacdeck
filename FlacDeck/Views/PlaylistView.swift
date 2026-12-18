@@ -37,6 +37,7 @@ struct PlaylistView: View {
                     }
                 }
                 .clearScrollBackground()
+                .padding(.horizontal, settings.look.page.listEdge ?? 0)
                 .contextMenu(forSelectionType: String.self) { chosen in
                     let chosenTracks = rows.filter { chosen.contains($0.id) }.map(\.track)
                     Button(chosenTracks.count > 1 ? "Play \(chosenTracks.count) Songs" : "Play") {

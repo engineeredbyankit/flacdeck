@@ -169,7 +169,7 @@ struct FolderContentView: View {
             }
             .clearScrollBackground()
             // Lines the covers up with the page title.
-            .padding(.horizontal, 20)
+            .padding(.horizontal, settings.look.page.listEdge ?? 20)
             .contextMenu(forSelectionType: Int64.self) { ids in
                 let chosen = songs.filter { ids.contains($0.id) }
                 Button(chosen.count > 1 ? "Play \(chosen.count) Songs" : "Play") {

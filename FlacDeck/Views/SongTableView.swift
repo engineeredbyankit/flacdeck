@@ -15,6 +15,8 @@ struct SongTableView: NSViewRepresentable {
     let revealRequest: Int
     /// Show the playing song as soon as the table opens (Show Playing Song switched to it).
     let revealOnOpen: Bool
+    /// Leaves out the Folder column where the table is too narrow for every column (Studio).
+    var dropsFolderWhenNarrow = false
     let onPlay: ([Track], Int) -> Void
     let makeMenu: ([Track]) -> [NSMenuItem]
 
@@ -90,6 +92,10 @@ struct SongTableView: NSViewRepresentable {
         coordinator.onPlay = onPlay
         coordinator.makeMenu = makeMenu
         coordinator.setLook(look, accent: accent)
+        if coordinator.dropsFolderWhenNarrow != dropsFolderWhenNarrow {
+            coordinator.dropsFolderWhenNarrow = dropsFolderWhenNarrow
+            coordinator.fitColumns()
+        }
         if coordinator.version != version {
             coordinator.version = version
             coordinator.setTracks(tracks)
@@ -133,6 +139,7 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     private(set) var rows: [Track] = []
     var version = -1
     var revealRequest = 0
+    var dropsFolderWhenNarrow = false
     var onPlay: ([Track], Int) -> Void = { _, _ in }
     var makeMenu: ([Track]) -> [NSMenuItem] = { _ in [] }
     private var currentPath: String?
@@ -246,13 +253,24 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     /// smallest widths the table scrolls sideways.
     func fitColumns() {
         guard let table, let scroll = table.enclosingScrollView else { return }
-        let flexible = table.tableColumns.filter { $0.resizingMask.contains(.autoresizingMask) && $0.identifier.rawValue != "time" }
+        if let folder = table.tableColumns.first(where: { $0.identifier.rawValue == "folder" }) {
+            let hides = dropsFolderWhenNarrow && scroll.contentSize.width < 640
+            if folder.isHidden && !hides {
+                // Back with the widths they start with: the others were fitted without it.
+                for (id, width) in [("title", 300.0), ("artist", 200.0), ("folder", 180.0)] {
+                    table.tableColumns.first { $0.identifier.rawValue == id }?.width = width
+                }
+            }
+            folder.isHidden = hides
+        }
+        let columns = table.tableColumns.filter { !$0.isHidden }
+        let flexible = columns.filter { $0.resizingMask.contains(.autoresizingMask) && $0.identifier.rawValue != "time" }
         let taken = flexible.reduce(0) { $0 + $1.width }
         guard taken > 0, let last = table.tableColumns.indices.last else { return }
         // What the table itself adds around the columns (its inset and the spacing).
-        let extra = table.rect(ofColumn: last).maxX - table.tableColumns.reduce(0) { $0 + $1.width }
+        let extra = table.rect(ofColumn: last).maxX - columns.reduce(0) { $0 + $1.width }
         let margin = table.rect(ofColumn: 0).minX
-        let fixed = table.tableColumns.reduce(0) { $0 + $1.width } - taken
+        let fixed = columns.reduce(0) { $0 + $1.width } - taken
         var space = scroll.contentSize.width - fixed - extra - margin
         var rest = flexible
         // Columns at their smallest width stay there, the others share what's left.
