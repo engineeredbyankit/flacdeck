@@ -215,6 +215,9 @@ final class DebugCommands {
             DebugLog.log("upnext (\(player.upNext.count)): " + titles.joined(separator: " | "))
         case "shot":
             Self.snapshotWindows(name: argument.isEmpty ? "shot" : argument)
+        case "realshot":
+            // realshot [name]: FlacDeck's own windows as the screen shows them, Liquid Glass included.
+            Self.photographWindows(name: argument.isEmpty ? "real" : argument)
         case "theme":
             app.settings.appearance = AppearanceMode(rawValue: argument) ?? .system
         case "style":
@@ -753,6 +756,25 @@ final class DebugCommands {
             try? await Task.sleep(for: .milliseconds(350))
             let equalizer = DebugCommands.shared.app?.settings.equalizer
             DebugLog.log("mouse: done in \(title), app active \(NSApplication.shared.isActive), key window \(window.isKeyWindow); equalizer \(equalizer?.isOn == true ? "on" : "off") \(equalizer?.gains ?? [])")
+        }
+    }
+
+    /// Asks the window server for FlacDeck's own windows, so materials come out right (an app may
+    /// do that with its own windows without any permission). The function is hidden from Swift.
+    private static func photographWindows(name: String) {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        let folder = DebugLog.folder.appending(path: "shots", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for window in NSApplication.shared.windows where window.isVisible && window.frame.width > 100 {
+            // 8: only this window. 1: without its shadow.
+            guard let image = capture(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue(),
+                  let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
+            let title = window.title.isEmpty ? "window\(window.windowNumber)" : window.title
+            let url = folder.appending(path: "\(name)-\(title.replacingOccurrences(of: "/", with: "-")).png")
+            try? data.write(to: url)
+            DebugLog.log("realshot: \(url.lastPathComponent) \(image.width)x\(image.height)")
         }
     }
 
