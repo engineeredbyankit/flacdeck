@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 /// Lyrics for the playing song. Synced lyrics follow the song; clicking a line jumps to it.
 struct LyricsPanel: View {
     let track: Track
-    /// The size of synced lyrics in points; plain ones are a bit smaller.
     @Environment(LyricsStore.self) private var store
     @State private var pasting = false
 

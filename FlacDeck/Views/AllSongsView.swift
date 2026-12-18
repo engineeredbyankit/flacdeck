@@ -97,6 +97,7 @@ struct SearchResultsView: View {
     let query: String
     @Environment(LibraryModel.self) private var library
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
     @State private var selection = Set<Int64>()
 
     var body: some View {
@@ -117,7 +118,7 @@ struct SearchResultsView: View {
                     }
                 }
                 .clearScrollBackground()
-                .padding(.horizontal, 12)
+                .padding(.horizontal, settings.isGlass ? 24 : 12)
                 .contextMenu(forSelectionType: Int64.self) { ids in
                     Button(ids.count > 1 ? "Play \(ids.count) Songs" : "Play") {
                         play(ids, in: results)

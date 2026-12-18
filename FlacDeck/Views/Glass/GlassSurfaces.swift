@@ -43,6 +43,14 @@ private struct GlassSurface: ViewModifier {
             content
                 .background(tint, in: .rect(cornerRadius: cornerRadius))
                 .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+                .overlay {
+                    // On a bright window the glass's own edge is hard to see.
+                    if scheme == .light {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(.black.opacity(0.09), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
         } else {
             plain(content)
         }

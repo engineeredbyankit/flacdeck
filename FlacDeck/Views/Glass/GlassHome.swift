@@ -168,7 +168,7 @@ private struct GlassHomeSong: View {
 
     var body: some View {
         let palette = Palette(scheme, glass: true)
-        HStack(spacing: 26) {
+        HStack(spacing: coverSide > 160 ? 26 : 18) {
             Button {
                 open()
             } label: {
@@ -182,6 +182,9 @@ private struct GlassHomeSong: View {
                     .coverGlow(theme.coverColor(for: scheme), scheme: scheme, radius: 32, y: 16)
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                SongMenu(tracks: [track])
+            }
             .help("Show Now Playing (⇧⌘P)")
             .accessibilityLabel("Show Now Playing")
             VStack(alignment: .leading, spacing: 0) {

@@ -115,7 +115,7 @@ struct StudioColors {
     /// The section that's open, on the window.
     var railOn: Color { isDark ? Color(hex: 0x22252B) : .white }
     /// Orange notes about the sound: a deeper orange on white, to stay easy to read.
-    var warning: Color { isDark ? Color(hex: 0xFFA94D) : Color(hex: 0xB65400) }
+    var warning: Color { Palette(dark: isDark).warning }
 }
 
 /// Drags the window, and zooms it with a double-click (or what System Settings has for that):

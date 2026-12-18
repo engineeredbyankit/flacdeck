@@ -239,6 +239,7 @@ struct SongList: View {
     var showsAlbum = false
     @Binding var selection: Set<Int64>
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         List(selection: $selection) {
@@ -248,7 +249,7 @@ struct SongList: View {
             }
         }
         .clearScrollBackground()
-        .padding(.horizontal, 12)
+        .padding(.horizontal, settings.isGlass ? 24 : 12)
         .contextMenu(forSelectionType: Int64.self) { ids in
             Button(ids.count > 1 ? "Play \(ids.count) Songs" : "Play") {
                 play(ids)
