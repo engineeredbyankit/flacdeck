@@ -39,65 +39,53 @@ struct FavoritesView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
     @State private var selection = Set<String>()
 
     var body: some View {
         let tracks = favorites.tracks(library: library)
-        List(selection: $selection) {
-            header(tracks, missing: favorites.paths.count - tracks.count)
-                .selectionDisabled()
-                .listRowSeparator(.hidden)
-            ForEach(Array(tracks.enumerated()), id: \.element.path) { index, track in
-                SongRow(track: track, number: index + 1, showsAlbum: true)
-                    .tag(track.path)
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(title: "Favorites", subtitle: summary(tracks, missing: favorites.paths.count - tracks.count)) {
+                PlayShuffleButtons(tracks: tracks, context: .favorites)
             }
-        }
-        .clearScrollBackground()
-        .contextMenu(forSelectionType: String.self) { chosen in
-            let chosenTracks = tracks.filter { chosen.contains($0.path) }
-            if !chosenTracks.isEmpty {
-                Button(chosenTracks.count > 1 ? "Play \(chosenTracks.count) Songs" : "Play") {
+            .pageEdges()
+            if tracks.isEmpty {
+                ContentUnavailableView("No favorites yet", systemImage: "heart",
+                                       description: Text("Click the heart on a playing song, or right-click any song and choose Add to Favorites."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(selection: $selection) {
+                    ForEach(Array(tracks.enumerated()), id: \.element.path) { index, track in
+                        SongRow(track: track, number: index + 1, showsAlbum: true)
+                            .tag(track.path)
+                            .rowHighlight(track.path, in: $selection)
+                    }
+                }
+                .clearScrollBackground()
+                .fadesAtTop()
+                .contextMenu(forSelectionType: String.self) { chosen in
+                    let chosenTracks = tracks.filter { chosen.contains($0.path) }
+                    if !chosenTracks.isEmpty {
+                        Button(chosenTracks.count > 1 ? "Play \(chosenTracks.count) Songs" : "Play") {
+                            play(from: chosen, tracks: tracks)
+                        }
+                        Divider()
+                        SongMenu(tracks: chosenTracks)
+                    }
+                } primaryAction: { chosen in
                     play(from: chosen, tracks: tracks)
                 }
-                Divider()
-                SongMenu(tracks: chosenTracks)
+                .onDeleteCommand {
+                    favorites.set(false, for: tracks.filter { selection.contains($0.path) })
+                    selection = []
+                }
+                .padding(.horizontal, settings.look.page.listEdge ?? settings.look.page.side - 28)
             }
-        } primaryAction: { chosen in
-            play(from: chosen, tracks: tracks)
-        }
-        .onDeleteCommand {
-            favorites.set(false, for: tracks.filter { selection.contains($0.path) })
-            selection = []
         }
         .playerBarInset()
         .navigationTitle("Favorites")
     }
 
-    private func header(_ tracks: [Track], missing: Int) -> some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Favorites")
-                .font(.system(size: 28, weight: .bold))
-                .tracking(-0.4)
-                .foregroundStyle(palette.text)
-            Text(summary(tracks, missing: missing))
-                .font(.system(size: 13))
-                .foregroundStyle(palette.secondaryText)
-            if !tracks.isEmpty {
-                PlayShuffleButtons(tracks: tracks, context: .favorites)
-                    .padding(.top, 10)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 6)
-        .padding(.bottom, 16)
-    }
-
     private func summary(_ tracks: [Track], missing: Int) -> String {
-        guard !tracks.isEmpty || missing > 0 else {
-            return "Nothing here yet. Click the heart on a playing song, or right-click any song and choose Add to Favorites."
-        }
         let count = tracks.count == 1 ? "1 song" : "\(tracks.count.formatted()) songs"
         var line = tracks.isEmpty ? count : "\(count), \(HomeView.duration(tracks.reduce(0) { $0 + $1.duration }))"
         if missing > 0 {

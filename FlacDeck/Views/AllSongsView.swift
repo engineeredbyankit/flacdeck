@@ -8,7 +8,6 @@ struct AllSongsView: View {
     @Environment(UIState.self) private var ui
     @Environment(PlaylistModel.self) private var playlists
     @Environment(AppSettings.self) private var settings
-    @Environment(ThemeModel.self) private var theme
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -16,22 +15,22 @@ struct AllSongsView: View {
             PageHeader(title: "All Songs", subtitle: Self.summary(library.tracks)) {
                 PlayShuffleButtons(tracks: library.tracks, context: .allSongs)
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             SongTableView(
                 tracks: library.tracks,
                 version: library.tracksVersion,
                 currentPath: player.currentTrack?.path,
                 isPlaying: player.isPlaying,
-                accent: NSColor(theme.accent(for: scheme, settings: settings)),
                 look: SongTableLook(dark: scheme == .dark, glass: settings.isGlass),
                 revealRequest: ui.revealCurrentRequest,
                 revealOnOpen: ui.revealIsFresh,
+                dropsFolderWhenNarrow: settings.look == .studio,
                 onPlay: { rows, index in
                     player.play(rows, startAt: index, context: .allSongs)
                 },
                 makeMenu: menuItems(for:)
             )
-            .padding(.horizontal, 28)
+            .padding(.horizontal, settings.look.page.listEdge ?? settings.look.page.side - 12)
         }
         .playerBarInset()
         .navigationTitle("All Songs")
@@ -85,9 +84,12 @@ struct AllSongsView: View {
 
     /// "478 songs, 32 h 14 min", like a playlist's header.
     static func summary(_ tracks: [Track]) -> String {
-        let count = tracks.count == 1 ? "1 song" : "\(tracks.count.formatted()) songs"
-        guard !tracks.isEmpty else { return count }
-        return "\(count), \(HomeView.duration(tracks.reduce(0) { $0 + $1.duration }))"
+        summary(count: tracks.count, duration: tracks.reduce(0) { $0 + $1.duration })
+    }
+
+    static func summary(count: Int, duration: Double) -> String {
+        let songs = count == 1 ? "1 song" : "\(count.formatted()) songs"
+        return count == 0 ? songs : "\(songs), \(HomeView.duration(duration))"
     }
 }
 
@@ -96,6 +98,7 @@ struct SearchResultsView: View {
     let query: String
     @Environment(LibraryModel.self) private var library
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
     @State private var selection = Set<Int64>()
 
     var body: some View {
@@ -104,19 +107,21 @@ struct SearchResultsView: View {
             PageHeader(title: "Search", subtitle: results.count == 1 ? "1 song" : "\(results.count.formatted()) songs") {
                 PlayShuffleButtons(tracks: results, context: .search)
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             if results.isEmpty {
                 ContentUnavailableView.search(text: query)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: $selection) {
                     ForEach(results) { track in
                         SongRow(track: track, showsAlbum: true)
                             .tag(track.id)
+                            .rowHighlight(track.id, in: $selection)
                     }
                 }
                 .clearScrollBackground()
-                .padding(.horizontal, 12)
+                .fadesAtTop()
+                .padding(.horizontal, settings.look.page.listEdge ?? 12)
                 .contextMenu(forSelectionType: Int64.self) { ids in
                     Button(ids.count > 1 ? "Play \(ids.count) Songs" : "Play") {
                         play(ids, in: results)

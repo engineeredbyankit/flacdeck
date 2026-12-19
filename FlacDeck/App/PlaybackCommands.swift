@@ -23,6 +23,12 @@ struct PlaybackCommands: Commands {
         NSApplication.shared.orderFrontStandardAboutPanel(options: [.version: ""])
     }
 
+    /// The View menu's sections. Search results make room, also in the section they were typed in.
+    private func go(to section: SidebarItem) {
+        ui.endSearch()
+        ui.sidebar = section
+    }
+
     var body: some Commands {
         // For AppKit code that needs to open the library window (see MainWindow).
         let _ = MainWindow.remember(openWindow)
@@ -106,14 +112,18 @@ struct PlaybackCommands: Commands {
 
             Divider()
 
+            // Never off, also with no song: the menu only catches up with the player when it's
+            // opened, and an item that was off at launch kept its ⌘L off until then.
             Button("Show Playing Song") {
-                if ui.sidebar == .nowPlaying || ui.sidebar == .home || ui.sidebar == nil {
+                guard player.currentTrack != nil else { return }
+                // Folders and All Songs show it where they are, the other pages go to Folders.
+                ui.endSearch()
+                if ui.sidebar != .folders, ui.sidebar != .allSongs {
                     ui.sidebar = .folders
                 }
                 ui.requestReveal()
             }
             .keyboardShortcut("l")
-            .disabled(player.currentTrack == nil)
 
             Button(ui.showNowPlaying ? "Hide Now Playing" : "Show Now Playing") {
                 ui.showNowPlaying.toggle()
@@ -154,32 +164,32 @@ struct PlaybackCommands: Commands {
 
         CommandGroup(before: .sidebar) {
             Button("Home") {
-                ui.sidebar = .home
+                go(to: .home)
             }
             .keyboardShortcut("0")
 
             Button("Folders") {
-                ui.sidebar = .folders
+                go(to: .folders)
             }
             .keyboardShortcut("1")
 
             Button("All Songs") {
-                ui.sidebar = .allSongs
+                go(to: .allSongs)
             }
             .keyboardShortcut("2")
 
             Button("Albums") {
-                ui.sidebar = .albums
+                go(to: .albums)
             }
             .keyboardShortcut("3")
 
             Button("Artists") {
-                ui.sidebar = .artists
+                go(to: .artists)
             }
             .keyboardShortcut("4")
 
             Button("Favorites") {
-                ui.sidebar = .favorites
+                go(to: .favorites)
             }
             .keyboardShortcut("5")
 

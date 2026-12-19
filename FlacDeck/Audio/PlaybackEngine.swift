@@ -171,6 +171,11 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     /// Other apps playing through the output, checked about once a second while playing.
     private var sharedWith: String?
     private var sharedCheckedAt = DispatchTime(uptimeNanoseconds: 0)
+    /// Since when no other app plays through the output, while the song is still converted (or
+    /// exclusive mode is off) because one did. See outputMayBeFree.
+    private var freeSince: DispatchTime?
+    /// Exclusive mode is on, but another app was playing when FlacDeck wanted the output.
+    private var exclusiveWaits = false
     private var wantsToPlay = false {
         didSet {
             if wantsToPlay != oldValue { updateTickRate() }
@@ -504,10 +509,22 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
 
     private func resumeInternal() {
         guard !wantsToPlay else { return }
+        resumeOnOutput()
+    }
+
+    /// Gets the output ready for the paused song and plays on from there.
+    private func resumeOnOutput() {
         let rate = lock.withLock { segments.isEmpty ? 0 : ringRate }
         guard rate > 0 else { return }
         let previousDevice = deviceID
-        guard prepareOutput(forRate: rate) else { return }
+        guard prepareOutput(forRate: rate) else {
+            if wantsToPlay {
+                wantsToPlay = false
+                publishStatus()
+                emit(.pausedForOutputChange)
+            }
+            return
+        }
         let latencySeconds = Double(latencyFrames) / rate
         if let paused = pausedAt, latencySeconds > 0.05 || deviceID != previousDevice {
             // Outputs with a big buffer (Bluetooth) lose what was still in flight when paused,
@@ -806,6 +823,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
     /// device, like the Mac's speakers, and back when FlacDeck lets go.
     private func updateExclusive(others: [String]) {
         exclusiveNote = nil
+        exclusiveWaits = false
         guard exclusiveMode, deviceID != 0 else {
             releaseExclusive()
             return
@@ -820,6 +838,7 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         }
         guard others.isEmpty else {
             exclusiveNote = "\(Self.who(others)) is playing through \(deviceName), so FlacDeck shares it."
+            exclusiveWaits = true
             return
         }
         let me = getpid()
@@ -1372,13 +1391,18 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             drainedSince = nil
         }
 
-        if wantsToPlay, deviceID != 0, DispatchTime.now().uptimeNanoseconds > sharedCheckedAt.uptimeNanoseconds + 1_000_000_000 {
+        if wantsToPlay || isLimitedByOthers, deviceID != 0, DispatchTime.now().uptimeNanoseconds > sharedCheckedAt.uptimeNanoseconds + 900_000_000 {
             sharedCheckedAt = .now()
             let others = Self.otherAppsUsingOutput(deviceID)
             let now = others.isEmpty ? nil : Self.who(others)
             if now != sharedWith {
                 sharedWith = now
                 DebugLog.log(now.map { "\($0) is playing through \(deviceName) too" } ?? "No other app is playing through \(deviceName)")
+            }
+            if isLimitedByOthers {
+                outputMayBeFree(others: others)
+            } else {
+                freeSince = nil
             }
         }
 
@@ -1390,6 +1414,58 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
             }
         }
         publishStatus()
+    }
+
+    /// The song is converted, or exclusive mode isn't on, only because another app was playing.
+    private var isLimitedByOthers: Bool {
+        if case .otherApps? = rateLimit?.limit { return true }
+        if case .otherApps? = bitsLimit { return true }
+        return exclusiveWaits
+    }
+
+    /// Checked once a second while another app keeps the output from doing what the song needs.
+    /// When that app has been quiet for a few seconds (not just between two alert sounds), the
+    /// output goes to the song's own rate and bits and the music carries on from the same spot.
+    private func outputMayBeFree(others: [String]) {
+        guard others.isEmpty else {
+            freeSince = nil
+            // Another app than before: the note names the one that's playing now.
+            let who = Self.who(others)
+            if case .otherApps? = rateLimit?.limit { rateLimit?.limit = .otherApps(who) }
+            if case .otherApps? = bitsLimit { bitsLimit = .otherApps(who) }
+            if exclusiveWaits { exclusiveNote = "\(who) is playing through \(deviceName), so FlacDeck shares it." }
+            return
+        }
+        guard let since = freeSince else {
+            freeSince = .now()
+            return
+        }
+        guard DispatchTime.now().uptimeNanoseconds > since.uptimeNanoseconds + 2_500_000_000 else { return }
+        freeSince = nil
+        var changesOutput = false
+        if case .otherApps? = rateLimit?.limit { changesOutput = true }
+        if case .otherApps? = bitsLimit, lock.withLock({ segments.first?.item.bitDepth ?? 0 }) > outputBits { changesOutput = true }
+        guard wantsToPlay else {
+            // Paused: the note goes, and the next start sets the output. Its bits count as unknown
+            // until then, or the note would blame the output for what the other app did.
+            if case .otherApps? = rateLimit?.limit { rateLimit = nil }
+            if case .otherApps? = bitsLimit {
+                bitsLimit = nil
+                outputBits = 0
+            }
+            exclusiveWaits = false
+            exclusiveNote = nil
+            return
+        }
+        guard changesOutput, let heard = audiblePosition() else {
+            // This song loses nothing. The bits stay on the list for a 24-bit song after it.
+            if exclusiveWaits { updateExclusive(others: []) }
+            return
+        }
+        DebugLog.log("\(deviceName) is free again: back to the song's own rate")
+        fadeOutAndPause()
+        pausedAt = heard
+        resumeOnOutput()
     }
 
     private func performRateSwitch(_ pendingSwitch: EnginePendingSwitch) {

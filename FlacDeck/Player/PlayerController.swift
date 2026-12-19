@@ -442,6 +442,17 @@ final class PlayerController {
         return Array(entries.dropFirst(index + 1))
     }
 
+    var upNextCount: Int {
+        entries.count - (currentIndex.map { $0 + 1 } ?? 0)
+    }
+
+    /// The first songs of Up Next, for the lists that show it: with a big library shuffled, the
+    /// whole queue is too much to go through at every change.
+    var upNextStart: [QueueEntry] {
+        Array(entries.dropFirst(currentIndex.map { $0 + 1 } ?? 0).prefix(Self.upNextShown))
+    }
+    static let upNextShown = 500
+
     /// Moves songs within Up Next. Offsets count from the first song after the playing one,
     /// the way a list's drag and drop reports them.
     func moveUpNext(fromOffsets offsets: IndexSet, toOffset destination: Int) {

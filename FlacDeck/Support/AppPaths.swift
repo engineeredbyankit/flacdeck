@@ -60,7 +60,14 @@ nonisolated enum AppPaths {
 
 /// FlacDeck's settings. A debug build on test data keeps its own (AppPaths.testDataFolder).
 nonisolated enum AppDefaults {
-    static let testSuiteName = "com.engineeredbyankit.flacdeck.test"
+    #if DEBUG
+    /// Named after the test data folder, so two test builds with their own data have their own
+    /// settings too. "data" is the usual one.
+    static let testSuiteName: String = {
+        let name = AppPaths.testDataFolder?.lastPathComponent ?? "data"
+        return "com.engineeredbyankit.flacdeck.test" + (name == "data" ? "" : ".\(name)")
+    }()
+    #endif
 
     static var store: UserDefaults {
         #if DEBUG

@@ -61,6 +61,7 @@ struct LyricsPanel: View {
             .menuStyle(.button)
             .buttonStyle(.borderless)
             .menuIndicator(.hidden)
+            .tint(.secondary)
             .fixedSize()
             .help("Lyrics options")
         }
@@ -90,6 +91,8 @@ struct LyricsPanel: View {
                         .padding(.top, 8)
                 } else {
                     LyricsLines(lyrics: lyrics)
+                        // Every song starts at its first line, not where the last one was scrolled to.
+                        .id(track.path)
                 }
             case .missing:
                 VStack(alignment: .leading, spacing: 10) {
@@ -110,6 +113,7 @@ struct LyricsPanel: View {
                             store.searchAgain(for: track)
                         }
                     }
+                    .quietTint()
                 }
                 .frame(maxWidth: 420, alignment: .leading)
                 .padding(.top, 8)
@@ -118,26 +122,61 @@ struct LyricsPanel: View {
     }
 }
 
+/// Now Playing can give the lyrics the whole height: what's under them folds into a slim bar.
+enum LyricsRoom {
+    static func give(_ isOn: Bool) {
+        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.35)) {
+            AppSettings.shared.lyricsHaveRoom = isOn
+        }
+    }
+
+    // One is gone before the other is there, so their words never lie on top of each other.
+    static let openFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)),
+                                                   removal: .opacity.animation(.easeOut(duration: 0.16)))
+    static let barFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.14)),
+                                                  removal: .opacity.animation(.easeOut(duration: 0.1)))
+}
+
+extension EnvironmentValues {
+    /// The size of synced lyrics. Plain ones and the space between lines go with it.
+    @Entry var lyricSize: CGFloat = 22
+}
+
 struct LyricsLines: View {
     let lyrics: Lyrics
+    @Environment(\.lyricSize) private var size
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
+    @State private var height: CGFloat = 0
+
+    /// How much the sung line grows.
+    private static let growth: CGFloat = 1.1
+    /// Where it stands: about a third from the top.
+    private static let place: CGFloat = 0.35
+
+    /// The line that's sung. A quarter second early, so it lights up as it's sung, not after.
+    private var currentLine: Int? {
+        lyrics.index(at: player.position + 0.25)
+    }
 
     var body: some View {
-        // A quarter second early, so a line lights up as it's sung, not after.
-        let current = lyrics.index(at: player.position + 0.25)
+        let current = currentLine
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: lyrics.synced ? 14 : 8) {
+                VStack(alignment: .leading, spacing: (lyrics.synced ? 14 : 8) * size / 22) {
                     ForEach(lyrics.lines) { line in
                         Text(line.text.isEmpty ? "♪" : line.text)
-                            .font(lyrics.synced ? .system(size: 22, weight: .bold) : .system(size: 17, weight: .semibold))
+                            .font(lyrics.synced ? .system(size: size, weight: .bold) : .system(size: size * 17 / 22, weight: .semibold))
                             .tracking(-0.25)
                             .foregroundStyle(style(for: line, current: current))
                             // The sung line grows a little, without moving the others.
-                            .scaleEffect(lyrics.synced && line.id == current ? 1.1 : 1, anchor: .leading)
+                            .scaleEffect(lyrics.synced && line.id == current ? Self.growth : 1, anchor: .leading)
                             .animation(.smooth(duration: 0.3), value: current)
+                            // Room for that, so a long line isn't cut off at the end.
+                            .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                                lyrics.synced ? width / Self.growth : width
+                            }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -148,18 +187,32 @@ struct LyricsLines: View {
                             .id(line.id)
                     }
                 }
-                .padding(.vertical, 24)
+                .padding(.vertical, 28)
             }
             .scrollIndicators(.hidden)
+            .modifier(FadedEdges())
             .onChange(of: current) { _, newValue in
                 guard let newValue else { return }
                 withAnimation(.smooth(duration: 0.45)) {
-                    proxy.scrollTo(newValue, anchor: UnitPoint(x: 0, y: 0.35))
+                    proxy.scrollTo(newValue, anchor: UnitPoint(x: 0, y: Self.place))
                 }
             }
             .onAppear {
                 if let current {
-                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35))
+                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: Self.place))
+                }
+            }
+            // More or less room (the window, or Up Next opens and closes): the sung line stays at
+            // its place in the new height. That one comes at once, the list takes a moment to get
+            // there, and the line goes along.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .task(id: height) {
+                let start = Date.now
+                while !Task.isCancelled, start.timeIntervalSinceNow > -0.5 {
+                    if let line = currentLine {
+                        proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: Self.place))
+                    }
+                    try? await Task.sleep(for: .milliseconds(8))
                 }
             }
         }
@@ -177,6 +230,24 @@ struct LyricsLines: View {
             return AnyShapeStyle(palette.lyricPast)
         }
         return AnyShapeStyle(palette.lyricNext)
+    }
+}
+
+/// Lines fade out at the top and bottom instead of being cut through. They're gone a little before
+/// the edge, so there's never half a line there.
+private struct FadedEdges: ViewModifier {
+    func body(content: Content) -> some View {
+        content.mask {
+            VStack(spacing: 0) {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 30)
+                Color.black
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 0.78), .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 48)
+            }
+        }
     }
 }
 
@@ -224,7 +295,9 @@ struct PasteLyricsSheet: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .songTint()
             }
+            .quietTint()
         }
         .padding(20)
         .frame(width: 540)

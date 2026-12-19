@@ -161,6 +161,10 @@ final class ThemeModel {
     @ObservationIgnored private var path: String?
     @ObservationIgnored private var cache: [String: CoverTint] = [:]
     @ObservationIgnored private var plain = Set<String>()
+    /// How much is missing from full opacity: nothing while the color fades in, after that a hair.
+    private var hair = 0.0
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    private static let fade = 0.5
 
     func update(for track: Track?) {
         guard let track else {
@@ -197,15 +201,31 @@ final class ThemeModel {
 
     private func set(_ newTint: CoverTint?) {
         guard newTint != tint else { return }
-        withAnimation(.easeInOut(duration: 0.5)) {
+        withAnimation(.easeInOut(duration: Self.fade)) {
             tint = newTint
+            hair = 0
         }
         onTintChange?()
+        settle()
+    }
+
+    /// Gives everything its color once more when the fade is over. macOS can lose track of an icon
+    /// or a name (seen in 27.2 after the window was resized during a fade): it draws the first step
+    /// of every fade after that and not the others, and the icon stayed in the last song's color.
+    /// The very same color would draw nothing new, so it's a hair less opaque.
+    private func settle() {
+        settling?.cancel()
+        settling = Task {
+            try? await Task.sleep(for: .seconds(Self.fade + 0.05))
+            if !Task.isCancelled {
+                hair = 1 / 2048
+            }
+        }
     }
 
     /// The cover's color for this appearance, if the cover has one.
     func coverColor(for scheme: ColorScheme) -> Color? {
-        tint.map { (scheme == .dark ? $0.onDark : $0.onLight).color }
+        tint.map { (scheme == .dark ? $0.onDark : $0.onLight).color.opacity(1 - hair) }
     }
 
     /// The accent: silver, or the cover's color when the setting asks for it and the cover has one.
@@ -213,7 +233,7 @@ final class ThemeModel {
         if settings.usesCoverColors, let color = coverColor(for: scheme) {
             return color
         }
-        return Palette(scheme, glass: settings.isGlass).silver
+        return Palette(scheme, glass: settings.isGlass).silver.opacity(1 - hair)
     }
 
     /// The silver accent as the widget needs it: one color for black, one for silver.
@@ -240,9 +260,30 @@ struct SongTint: ViewModifier {
     }
 }
 
+private struct QuietTint: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.tint(Palette(scheme, glass: settings.isGlass).silver)
+    }
+}
+
+private struct SwitchTint: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let isSilver = !settings.usesCoverColors || theme.coverColor(for: scheme) == nil
+        content.tint(isSilver && scheme == .dark ? Color(hex: 0x7F8691) : theme.accent(for: scheme, settings: settings))
+    }
+}
+
 /// The window behind everything: pure black, silver, or Liquid Glass that shows the desktop.
 struct WindowBackground: ViewModifier {
     @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
     @Environment(\.colorScheme) private var scheme
 
     @ViewBuilder
@@ -251,7 +292,8 @@ struct WindowBackground: ViewModifier {
         if #available(macOS 15, *) {
             if settings.isGlass {
                 content.containerBackground(for: .window) {
-                    GlassBackground()
+                    GlassBackground(songColor: settings.glassColor == .song ? theme.coverColor(for: scheme) : nil,
+                                    isSong: settings.glassColor == .song)
                 }
             } else {
                 content.containerBackground(palette.windowBackground, for: .window)
@@ -265,22 +307,49 @@ struct WindowBackground: ViewModifier {
     }
 }
 
-/// Frosted glass that shows the desktop behind the window, blurred. Unlike SwiftUI's
-/// materials it stays glass when another app is in front (macOS flattens those to grey).
-/// In dark mode it's dimmed a little more, so white text reads over any wallpaper.
+/// The Liquid Glass window: nearly black, with some of the desktop's color at the top, fading out
+/// further down. In light mode the same on white. Unlike SwiftUI's materials it stays glass when
+/// another app is in front (macOS flattens those to grey).
 struct GlassBackground: View {
+    /// The playing song's color, when the glass takes its color from the song and the cover has one.
+    var songColor: Color?
+    /// The glass color is set to the playing song, so the desktop stays further back.
+    var isSong = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let isDark = scheme == .dark
+        let wash: Color = isDark ? .black : .white
+        let top = isDark ? (isSong ? 0.80 : 0.52) : (isSong ? 0.72 : 0.42)
+        let rest = isDark ? 0.955 : 0.86
         ZStack {
             VisualEffect()
-            if scheme == .dark {
-                Color.black.opacity(0.32)
-            } else {
-                Color.white.opacity(0.18)
+            VStack(spacing: 0) {
+                LinearGradient(stops: [
+                    .init(color: wash.opacity(top), location: 0),
+                    .init(color: wash.opacity(top + (rest - top) * 0.62), location: 0.5),
+                    .init(color: wash.opacity(rest), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: 400)
+                wash.opacity(rest)
+            }
+            if isSong {
+                ZStack {
+                    // One color with a mask each, so a new song's color fades in over the old one.
+                    song.opacity(isDark ? 0.42 : 0.30)
+                        .mask(RadialGradient(colors: [.black, .clear], center: UnitPoint(x: 0.22, y: 0), startRadius: 0, endRadius: 620))
+                    song.opacity(isDark ? 0.26 : 0.20)
+                        .hueRotation(.degrees(38))
+                        .mask(RadialGradient(colors: [.black, .clear], center: UnitPoint(x: 0.80, y: 0.02), startRadius: 0, endRadius: 520))
+                    song.opacity(isDark ? 0.14 : 0.10)
+                        .mask(RadialGradient(colors: [.black, .clear], center: UnitPoint(x: 0.6, y: 1.05), startRadius: 0, endRadius: 420))
+                }
+                .animation(.easeInOut(duration: 1.2), value: songColor)
             }
         }
     }
+
+    private var song: Color { songColor ?? .clear }
 }
 
 struct VisualEffect: NSViewRepresentable {
@@ -335,6 +404,18 @@ extension View {
         modifier(SongTint())
     }
 
+    /// For macOS's own buttons and menus: silver with every accent. In the song's color they'd be
+    /// hard to read on glass that has the song's color too.
+    func quietTint() -> some View {
+        modifier(QuietTint())
+    }
+
+    /// For switches and checkboxes: the accent. macOS puts a white knob or mark on them, which the
+    /// Silver accent hardly shows in dark mode. There it's a deeper silver.
+    func switchTint() -> some View {
+        modifier(SwitchTint())
+    }
+
     func windowBackground() -> some View {
         modifier(WindowBackground())
     }
@@ -346,6 +427,27 @@ extension View {
     /// Lists and tables let the window background show (black, silver or glass).
     func clearScrollBackground() -> some View {
         scrollContentBackground(.hidden)
+    }
+
+    /// Rows fade out at the top of their list instead of being cut off under what's above it. A
+    /// List starts with that much free space, so nothing is faded before it's scrolled.
+    func fadesAtTop(_ height: CGFloat = 10) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height)
+                Color.black
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    /// The same for a ScrollView under a page's header: it gets the free space the fade needs, and
+    /// what's in it stays 4 points below the header's own space.
+    func fadesUnderHeader() -> some View {
+        safeAreaPadding(.top, 10)
+            .fadesAtTop()
+            .padding(.top, -6)
     }
 
     /// The cover's color as a soft glow behind artwork (a plain shadow when it has none).
@@ -567,11 +669,31 @@ struct FormatChip: View {
             .fixedSize()
             .padding(.horizontal, small ? 6 : 7)
             .padding(.vertical, small ? 2 : 3)
-            .foregroundStyle(warning ? Color.orange : palette.text)
+            .foregroundStyle(warning ? palette.warning : palette.text)
             .overlay {
                 RoundedRectangle(cornerRadius: small ? 5 : 6, style: .continuous)
-                    .strokeBorder(warning ? Color.orange.opacity(0.7) : palette.chipBorder, lineWidth: 1)
+                    .strokeBorder(warning ? palette.warning.opacity(0.7) : palette.chipBorder, lineWidth: 1)
             }
+    }
+}
+
+/// A song's format in a list: in an outline when it's hi-res, so those stand out, else plain grey.
+struct FormatLabel: View {
+    let track: Track
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if track.isHiRes {
+            FormatChip(text: track.formatSummary, small: true)
+        } else {
+            Text(track.formatSummary)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette(scheme, glass: settings.isGlass).secondaryText)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6)
+        }
     }
 }
 
@@ -602,6 +724,8 @@ struct PlayingFormatChip: View {
 /// "‹ Artists" at the top left of a page opened from a list or a folder: back one step.
 struct BackButton: View {
     let title: String
+    /// Where the page isn't in a navigation stack: what going back does.
+    var action: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
@@ -609,7 +733,11 @@ struct BackButton: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         Button {
-            dismiss()
+            if let action {
+                action()
+            } else {
+                dismiss()
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
@@ -641,22 +769,55 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         HStack(alignment: .bottom, spacing: 24) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 28, weight: .bold))
-                    .tracking(-0.4)
-                    .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.secondaryText)
-                        .lineLimit(1)
+            Group {
+                if settings.look == .gallery {
+                    // The count next to the title where there's room, under it where there isn't.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { titles(palette) }
+                        VStack(alignment: .leading, spacing: 2) { titles(palette) }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) { titles(palette) }
                 }
             }
+            // The title first, then the controls have all the rest.
+            .layoutPriority(1)
             Spacer(minLength: 0)
             trailing()
         }
         .foregroundStyle(palette.text)
+    }
+
+    @ViewBuilder
+    private func titles(_ palette: Palette) -> some View {
+        Text(title)
+            .font(.system(size: settings.look.page.titleSize, weight: .bold))
+            .tracking(settings.look.page.titleTracking)
+            .lineLimit(1)
+        if !subtitle.isEmpty {
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// A heading inside a page: "Albums", "Songs".
+struct SectionHeading: View {
+    let title: String
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(Palette(scheme, glass: settings.isGlass).text)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -707,6 +868,7 @@ struct PlayingBadge: View {
 struct FilterField: View {
     let prompt: String
     @Binding var text: String
+    var maxWidth: CGFloat = 220
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
 
@@ -735,7 +897,7 @@ struct FilterField: View {
             }
         }
         .padding(.horizontal, 9)
-        .frame(minWidth: 140, idealWidth: 220, maxWidth: 220)
+        .frame(minWidth: 140, idealWidth: 140, maxWidth: maxWidth)
         .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.field))
         .accessibilityElement(children: .contain)
@@ -776,6 +938,8 @@ struct CapsuleButtonStyle: ButtonStyle {
         let palette = Palette(scheme, glass: settings.isGlass)
         configuration.label
             .font(.system(size: 13))
+            // Never "Shuf…": a long title beside the buttons gets shorter instead.
+            .fixedSize()
             .foregroundStyle(palette.text)
             .padding(.horizontal, 12)
             .frame(height: 30)
@@ -799,18 +963,62 @@ struct PlayShuffleButtons: View {
             } label: {
                 Label("Play", systemImage: "play.fill")
             }
+            .modifier(PageButtonLook(primary: true))
             Button {
                 player.shufflePlay(tracks, context: context)
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
             }
+            .modifier(PageButtonLook())
         }
-        .buttonStyle(CapsuleButtonStyle())
         .disabled(tracks.isEmpty)
     }
 }
 
+/// The buttons at the top of a page: the outlined capsule, or Gallery's filled ones.
+struct PageButtonLook: ViewModifier {
+    var primary = false
+    @Environment(AppSettings.self) private var settings
+
+    func body(content: Content) -> some View {
+        if settings.look == .gallery {
+            content.buttonStyle(GalleryPillStyle(primary: primary))
+        } else {
+            content.buttonStyle(CapsuleButtonStyle())
+        }
+    }
+}
+
 // MARK: Choices
+
+/// A round check mark in front of a row, like the ones in Settings. A click anywhere on the row
+/// switches it.
+struct CheckRowStyle: ToggleStyle {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 17))
+                    .foregroundStyle(configuration.isOn ? palette.text : palette.secondaryText.opacity(0.7))
+                    .frame(width: 20)
+                configuration.label
+            }
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
+    }
+}
 
 /// One choice in a SegmentedChoice: a word, a symbol, or both.
 struct ChoiceOption<Value: Hashable> {

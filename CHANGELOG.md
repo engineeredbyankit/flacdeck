@@ -2,6 +2,30 @@
 
 What changed in each version of FlacDeck. The DMGs are on the [Releases](https://github.com/engineeredbyankit/flacdeck/releases) page.
 
+## 1.4 (2026-12-19)
+
+- Three looks to pick from in the new Settings → Appearance, each with its own layout, in dark and light. Switching takes effect right away
+- Liquid Glass (macOS 26 and later, the default there): nearly black with the colors of your wallpaper, or of the playing song if you pick that under Glass color. A new Home with the last song big at the top, and a new Now Playing with bigger lyrics and Up Next in a silver card. The card folds into a slim bar when you want to see more of the lyrics, and stays that way until you open it again
+- Gallery (the default before macOS 26, and in place of Standard): the player and Up Next in a panel on the left, the sections as tabs along the top, and big covers
+- Studio: small section icons on the left, and the cover, controls and Up Next always on the right. The tiles with the format, the output and the album fold into a slim bar too, for more of the lyrics
+- A Playlists page with every playlist as a cover, in Gallery and Studio
+- Albums, Artists and Playlists can be a grid of covers or a list, like Folders. The toggle is at the top of each page, and each page remembers its own
+- New logo: the music note in steel on a spun metal disc, with the inside of the ribbon in copper. The app icon has a light and a dark version and works with the clear and tinted icon styles
+- The desktop widget is redone to match: the play button in metal, the logo on the cover, a thin progress bar, and in the large sizes the song's format and Up Next with covers in a silver card. It's dark or light like your Mac, and with macOS's clear and tinted widget styles it's on glass
+- All Songs: the Time column isn't cut off anymore, and only hi-res songs have the box around their format, so they stand out
+- Settings doesn't overlap the playlists at the bottom of the sidebar anymore, and New Playlist is the + next to Playlists
+- Page titles are at the same height on every page
+- When another app stops using the output, the note about it goes away after a few seconds and the song plays at its own sample rate again. It used to stay until FlacDeck was started again
+- Selected songs have the same soft highlight in every list, and their names are easy to read in light mode too
+- Long lines of synced lyrics aren't cut off at the end while they're sung
+- Every song's lyrics start at the top. They used to stay where the last song's were scrolled to, until the first line was sung
+- Tiling, zooming or resizing the window in the moment the song or the page changes can't make FlacDeck quit anymore
+- With the accent from the cover, every icon and name takes the next song's color. Now and then one stayed in the last song's color
+- Artist and album pages scroll as a whole, so there's room for more songs, and songs fade out before they get to the player bar
+- Home doesn't show a playlist and the folder with the same name next to each other
+- Save… in Up Next is now called Save as Playlist
+- ⌘L shows the playing song from every page, and right after launch. It used to work only once the Playback menu had been opened
+
 ## 1.3 (2026-12-19)
 
 - Equalizer in Settings, off by default: ten faders, bass and treble knobs, a live curve, normal presets, popular ones people share online, and your own. It turns the music down by as much as the curve goes up, so nothing clips

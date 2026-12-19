@@ -67,7 +67,9 @@ struct SongInfoView: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
+                .songTint()
             }
+            .quietTint()
             .padding(16)
         }
         .frame(width: 540, height: 600)

@@ -1,110 +1,50 @@
 import SwiftUI
 
 /// What you've been listening to: this week, places to jump back into, recent and most
-/// played songs, and what's new in the library.
+/// played songs, and what's new in the library. Each look has its own.
 struct HomeView: View {
-    @Environment(LibraryModel.self) private var library
-    @Environment(PlayerController.self) private var player
-    @Environment(ListeningHistory.self) private var history
-    @Environment(PlaylistModel.self) private var playlists
-    @Environment(FavoritesModel.self) private var favorites
-    @Environment(UIState.self) private var ui
     @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
-    @State private var recentlyAdded: [Track] = []
 
     var body: some View {
-        let summary = history.summary
-        let palette = Palette(scheme, glass: settings.isGlass)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                PageHeader(title: "Home", subtitle: libraryLine) {
-                    if summary.weekSeconds > 0 {
-                        WeekSummary(summary: summary)
-                    }
-                }
-
-                let places = jumpBackIn(summary)
-                if !places.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Jump back in")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(palette.text)
-                        // Six across, like the six places it shows.
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 96, maximum: 240), spacing: 16, alignment: .top), count: 6),
-                                  alignment: .leading, spacing: 18) {
-                            ForEach(places) { place in
-                                PlaceTile(place: place)
-                            }
-                        }
-                    }
-                }
-
-                if summary.totalPlays == 0 && summary.recent.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Your listening shows up here")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(palette.text)
-                        Text("Play something from Folders, Albums, All Songs or a playlist. Recently played, most played and this week's listening fill in as you go.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.secondaryText)
-                            .frame(maxWidth: 520, alignment: .leading)
-                    }
-                }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 28) {
-                        lists(summary)
-                    }
-                    VStack(alignment: .leading, spacing: 28) {
-                        lists(summary)
-                    }
-                }
-            }
-            .padding(.horizontal, 40)
-            .padding(.top, 6)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .clearScrollBackground()
-        .playerBarInset()
-        .navigationTitle("Home")
-        .task(id: library.tracksVersion) {
-            recentlyAdded = await library.recentlyAdded(limit: 8)
+        switch settings.look {
+        case .glass: GlassHome()
+        case .gallery: GalleryHome()
+        case .studio: StudioHome()
         }
     }
 
-    @ViewBuilder
-    private func lists(_ summary: ListeningSummary) -> some View {
-        // Songs on a drive that isn't connected are left out until it's back.
-        let recent = summary.recent.compactMap { item in
-            library.track(path: item.path).flatMap { library.isAvailable($0) ? ($0, item.playedAt) : nil }
-        }.prefix(5)
-        let most = summary.mostPlayed.compactMap { item in
-            library.track(path: item.path).flatMap { library.isAvailable($0) ? ($0, item.count) : nil }
-        }.prefix(5)
-        if !recent.isEmpty {
-            HomeList(title: "Recently played",
-                     tracks: recent.map { $0.0 },
-                     notes: recent.map { Self.ago($0.1) })
-                .frame(minWidth: 240, idealWidth: 300, maxWidth: .infinity, alignment: .topLeading)
-        }
-        if !most.isEmpty {
-            HomeList(title: "Most played",
-                     tracks: most.map { $0.0 },
-                     notes: most.map { $0.1 == 1 ? "1 play" : "\($0.1) plays" })
-                .frame(minWidth: 240, idealWidth: 300, maxWidth: .infinity, alignment: .topLeading)
-        }
-        if !recentlyAdded.isEmpty {
-            HomeList(title: "Recently added",
-                     tracks: Array(recentlyAdded.prefix(5)),
-                     notes: [])
-                .frame(minWidth: 240, idealWidth: 300, maxWidth: .infinity, alignment: .topLeading)
-        }
+    static func duration(_ seconds: Double) -> String {
+        let minutes = Int(seconds / 60)
+        if minutes < 1 { return "under a minute" }
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60
+        let rest = minutes % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }
+
+    static func ago(_ timestamp: Double) -> String {
+        let seconds = Date().timeIntervalSince1970 - timestamp
+        if seconds < 90 { return "Just now" }
+        if seconds < 3_600 { return "\(Int(seconds / 60)) min ago" }
+        let date = Date(timeIntervalSince1970: timestamp)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        // Calendar days, not 24-hour blocks: late Monday seen early Wednesday is 2 days ago.
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: Date())).day ?? 2
+        if days < 7 { return "\(days) days ago" }
+        return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+/// What Home shows, worked out from the library and the listening history, for every look.
+struct HomeContent {
+    let library: LibraryModel
+    let playlists: PlaylistModel
+    let favorites: FavoritesModel
 
     /// "477 songs in 10 folders"
-    private var libraryLine: String {
+    var libraryLine: String {
         let missing = library.musicFolders.filter { !$0.isAvailable }
         if library.tracks.isEmpty {
             if !missing.isEmpty && missing.count == library.musicFolders.count {
@@ -129,9 +69,9 @@ struct HomeView: View {
         return songs
     }
 
-    /// Up to six places, newest first. Two contexts can be the same place (the music folder
+    /// The places to jump back into, newest first. Two contexts can be the same place (the music folder
     /// and All Songs), so repeats are skipped before counting.
-    private func jumpBackIn(_ summary: ListeningSummary) -> [Place] {
+    func places(_ summary: ListeningSummary, limit: Int = 6) -> [Place] {
         var places: [Place] = []
         var seen = Set<String>()
         for item in summary.contexts {
@@ -167,35 +107,39 @@ struct HomeView: View {
             case .search, .home:
                 place = nil
             }
-            if let place, seen.insert(place.id).inserted {
+            // A playlist and the folder it was made from look the same: only the newer one shows.
+            if let place, seen.insert(place.id).inserted, seen.insert("title:" + title(of: place)).inserted {
                 places.append(place)
-                if places.count == 6 { break }
+                if places.count == limit { break }
             }
         }
         return places
     }
 
-    static func duration(_ seconds: Double) -> String {
-        let minutes = Int(seconds / 60)
-        if minutes < 1 { return "under a minute" }
-        if minutes < 60 { return "\(minutes) min" }
-        let hours = minutes / 60
-        let rest = minutes % 60
-        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    private func title(of place: Place) -> String {
+        switch place {
+        case .folder(let folder): folder.name
+        case .playlist(let playlist): playlist.name
+        case .album(let album): album.title
+        case .artist(let artist): artist.name
+        case .allSongs: "All Songs"
+        case .favorites: "Favorites"
+        }
     }
 
-    static func ago(_ timestamp: Double) -> String {
-        let seconds = Date().timeIntervalSince1970 - timestamp
-        if seconds < 90 { return "Just now" }
-        if seconds < 3_600 { return "\(Int(seconds / 60)) min ago" }
-        let date = Date(timeIntervalSince1970: timestamp)
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        // Calendar days, not 24-hour blocks: late Monday seen early Wednesday is 2 days ago.
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: Date())).day ?? 2
-        if days < 7 { return "\(days) days ago" }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+    /// The songs played last, newest first, with when. Songs on a drive that isn't connected
+    /// are left out until it's back.
+    func recent(_ summary: ListeningSummary, limit: Int) -> [(track: Track, playedAt: Double)] {
+        Array(summary.recent.lazy.compactMap { item in
+            library.track(path: item.path).flatMap { library.isAvailable($0) ? ($0, item.playedAt) : nil }
+        }.prefix(limit))
+    }
+
+    /// The songs played most, with how often.
+    func mostPlayed(_ summary: ListeningSummary, limit: Int) -> [(track: Track, count: Int)] {
+        Array(summary.mostPlayed.lazy.compactMap { item in
+            library.track(path: item.path).flatMap { library.isAvailable($0) ? ($0, item.count) : nil }
+        }.prefix(limit))
     }
 }
 
@@ -222,6 +166,8 @@ enum Place: Identifiable {
 
 struct PlaceTile: View {
     let place: Place
+    /// Gallery's big tile: this size, with the name on the cover.
+    var banner: CGSize?
     @Environment(LibraryModel.self) private var library
     @Environment(PlaylistModel.self) private var playlists
     @Environment(FavoritesModel.self) private var favorites
@@ -235,29 +181,35 @@ struct PlaceTile: View {
         Button {
             open()
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                GeometryReader { geometry in
-                    cover(side: geometry.size.width)
+            if let banner {
+                GalleryBanner(title: title, kind: kind, size: banner) {
+                    cover(side: max(banner.width, banner.height))
                 }
-                .aspectRatio(1, contentMode: .fit)
-                .overlay(alignment: .topTrailing) {
-                    if case .playlist(let playlist) = place {
-                        PlayingBadge(context: .playlist(playlist.id))
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    GeometryReader { geometry in
+                        cover(side: geometry.size.width)
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        if case .playlist(let playlist) = place {
+                            PlayingBadge(context: .playlist(playlist.id))
+                        }
+                    }
+                    .tileShadow(scheme)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(kind)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(1)
                     }
                 }
-                .tileShadow(scheme)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.text)
-                        .lineLimit(1)
-                    Text(kind)
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.secondaryText)
-                        .lineLimit(1)
-                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -271,17 +223,17 @@ struct PlaceTile: View {
     private func cover(side: CGFloat) -> some View {
         switch place {
         case .folder(let folder):
-            FolderCover(folder: folder, side: side, cornerRadius: 10)
+            FolderCover(folder: folder, side: side, cornerRadius: settings.look.page.coverRadius)
         case .playlist(let playlist):
-            PlaylistCover(tracks: playlists.tracks(in: playlist.id, library: library), side: side, cornerRadius: 10)
+            PlaylistCover(tracks: playlists.tracks(in: playlist.id, library: library), side: side, cornerRadius: settings.look.page.coverRadius)
         case .album(let album):
-            ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: side, cornerRadius: 10)
+            ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: side, cornerRadius: settings.look.page.coverRadius)
         case .artist(let artist):
-            PlaylistCover(tracks: library.tracks(ids: Array(artist.trackIDs.prefix(60))), side: side, cornerRadius: 10)
+            PlaylistCover(tracks: library.tracks(ids: Array(artist.trackIDs.prefix(60))), side: side, cornerRadius: settings.look.page.coverRadius)
         case .allSongs:
-            PlaylistCover(tracks: Array(library.tracks.prefix(40)), side: side, cornerRadius: 10)
+            PlaylistCover(tracks: Array(library.tracks.prefix(40)), side: side, cornerRadius: settings.look.page.coverRadius)
         case .favorites:
-            PlaylistCover(tracks: favorites.tracks(library: library), side: side, cornerRadius: 10)
+            PlaylistCover(tracks: favorites.tracks(library: library), side: side, cornerRadius: settings.look.page.coverRadius)
         }
     }
 
@@ -405,6 +357,7 @@ struct HomeList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .highlightsOnHover()
                 .overlay(alignment: .top) {
                     Rectangle()
                         .fill(palette.line)

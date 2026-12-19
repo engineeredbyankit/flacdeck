@@ -10,10 +10,29 @@ struct PlayerBar: View {
     @State private var scrubTime: Double?
 
     var body: some View {
+        // In a narrow window the name and the volume get less room, so nothing is cut off.
+        VStack(spacing: 0) {
+            if settings.isGlass {
+                // In full, in a row over the buttons: the bar grows upwards and they stay in place.
+                GlassNotice()
+                    .padding(.horizontal, 18)
+                    .padding(.top, player.notice == nil ? 0 : 10)
+            }
+            ViewThatFits(in: .horizontal) {
+                bar(nameWidth: 168, volumeWidth: 104)
+                bar(nameWidth: 110, volumeWidth: 100)
+                bar(nameWidth: 62, volumeWidth: 66)
+            }
+            .frame(height: 72)
+        }
+        .modifier(BarBackground(cornerRadius: 20))
+    }
+
+    private func bar(nameWidth: CGFloat, volumeWidth: CGFloat) -> some View {
         let palette = Palette(scheme, glass: settings.isGlass)
-        HStack(spacing: 14) {
+        return HStack(spacing: 14) {
             HStack(spacing: 4) {
-                currentSong(palette)
+                currentSong(palette, width: nameWidth)
                 HeartButton(track: player.currentTrack, size: 13)
             }
             VStack(spacing: 5) {
@@ -30,16 +49,14 @@ struct PlayerBar: View {
             HStack(spacing: 6) {
                 OutputMenu()
                 VolumeBar(knob: 11)
-                    .frame(width: 104)
+                    .frame(width: volumeWidth)
             }
         }
         .padding(.leading, 10)
         .padding(.trailing, 18)
-        .frame(height: 72)
-        .modifier(BarBackground(cornerRadius: 20))
     }
 
-    private func currentSong(_ palette: Palette) -> some View {
+    private func currentSong(_ palette: Palette, width: CGFloat) -> some View {
         Button {
             ui.showNowPlaying.toggle()
         } label: {
@@ -55,7 +72,7 @@ struct PlayerBar: View {
                         .foregroundStyle(palette.secondaryText)
                         .lineLimit(1)
                 }
-                .frame(width: 168, alignment: .leading)
+                .frame(width: width, alignment: .leading)
             }
             .contentShape(Rectangle())
         }
@@ -136,7 +153,8 @@ struct PlayerBar: View {
 
     @ViewBuilder
     private var status: some View {
-        if let notice = player.notice {
+        // With Liquid Glass, notices have a row of their own in the bar (GlassNotice).
+        if let notice = player.notice, !settings.isGlass {
             Text(notice)
                 .font(.caption)
                 .foregroundStyle(.orange)
@@ -149,22 +167,7 @@ struct PlayerBar: View {
     }
 }
 
-extension View {
-    /// The player bar floating at the bottom of a page, and the window's toolbar buttons at
-    /// its top. Pages show their own big title, so the toolbar doesn't repeat it.
-    func playerBarInset() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            PlayerBar()
-                .frame(maxWidth: 860)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-        }
-        .hidesToolbarTitle()
-        .mainToolbar()
-    }
-}
-
-/// The bar's surface: Liquid Glass with that window style (macOS 26 and later), otherwise a
+/// The bar's surface: Liquid Glass with that look (macOS 26 and later), otherwise a
 /// frosted panel in the theme's colors with a thin outline and a soft shadow.
 struct BarBackground: ViewModifier {
     var cornerRadius: CGFloat = 20
@@ -173,12 +176,8 @@ struct BarBackground: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            if settings.isGlass {
-                content.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-            } else {
-                panel(content)
-            }
+        if settings.isGlass {
+            content.glassSurface(cornerRadius: cornerRadius)
         } else {
             panel(content)
         }

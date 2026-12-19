@@ -89,21 +89,17 @@ struct FolderContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             if !isRoot {
                 BackButton(title: backTitle)
-                    .padding(.horizontal, 40)
+                    .pageEdges()
             }
             PageHeader(title: isRoot ? "Folders" : folder.name, subtitle: subtitle) {
                 HStack(spacing: 10) {
                     if !folder.children.isEmpty {
-                        SegmentedChoice(selection: Binding(get: { settings.folderLayout }, set: { settings.folderLayout = $0 }),
-                                        options: [
-                                            ChoiceOption(value: FolderLayout.grid, symbol: "square.grid.2x2", help: "Show folders as a grid of covers"),
-                                            ChoiceOption(value: FolderLayout.list, symbol: "list.bullet", help: "Show folders as a list"),
-                                        ])
+                        LayoutToggle(page: .folders)
                     }
                     PlayShuffleButtons(tracks: library.allSongs(under: folder), context: .folder(folder.path))
                 }
             }
-            .padding(.horizontal, 40)
+            .pageEdges()
             folderList(songs)
         }
         .playerBarInset()
@@ -115,62 +111,41 @@ struct FolderContentView: View {
         ScrollViewReader { proxy in
             List(selection: $selection) {
                 if !folder.children.isEmpty {
-                    Section {
-                        if settings.folderLayout == .grid {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 20, alignment: .top)],
-                                      alignment: .leading, spacing: 24) {
-                                ForEach(folder.children) { child in
-                                    Button {
-                                        open(child)
-                                    } label: {
-                                        FolderTile(folder: child)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(!library.isAvailable(path: child.path + "/"))
-                                    .contextMenu {
-                                        folderMenu(child)
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 8)
-                            .selectionDisabled()
-                        } else {
+                    if settings.layout(of: .folders) == .grid {
+                        TileGrid {
                             ForEach(folder.children) { child in
-                                Button {
-                                    open(child)
-                                } label: {
-                                    FolderRow(folder: child)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!library.isAvailable(path: child.path + "/"))
-                                .contextMenu {
-                                    folderMenu(child)
-                                }
+                                button(child) { FolderTile(folder: child) }
                             }
                         }
-                    } header: {
-                        if !songs.isEmpty {
-                            Text("Folders")
+                        .padding(.bottom, 8)
+                        .selectionDisabled()
+                        .listRowSeparator(.hidden)
+                    } else {
+                        ForEach(folder.children) { child in
+                            button(child) { FolderRow(folder: child) }
                         }
                     }
                 }
                 if !songs.isEmpty {
-                    Section {
-                        ForEach(Array(songs.enumerated()), id: \.element.id) { index, track in
-                            SongRow(track: track, number: folder.isSingleAlbum ? (track.trackNumber ?? index + 1) : index + 1)
-                                .tag(track.id)
-                                .id(track.id)
-                        }
-                    } header: {
-                        if !folder.children.isEmpty {
-                            Text("Songs")
-                        }
+                    if !folder.children.isEmpty {
+                        SectionHeading("Songs")
+                            .padding(.top, 14)
+                            .padding(.bottom, 2)
+                            .selectionDisabled()
+                            .listRowSeparator(.hidden)
+                    }
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, track in
+                        SongRow(track: track, number: folder.isSingleAlbum ? (track.trackNumber ?? index + 1) : index + 1)
+                            .tag(track.id)
+                            .rowHighlight(track.id, in: $selection)
+                            .id(track.id)
                     }
                 }
             }
             .clearScrollBackground()
+            .fadesAtTop()
             // Lines the covers up with the page title.
-            .padding(.horizontal, 20)
+            .padding(.horizontal, settings.look.page.listEdge ?? 20)
             .contextMenu(forSelectionType: Int64.self) { ids in
                 let chosen = songs.filter { ids.contains($0.id) }
                 Button(chosen.count > 1 ? "Play \(chosen.count) Songs" : "Play") {
@@ -188,6 +163,20 @@ struct FolderContentView: View {
                     scrollToCurrent(proxy, in: songs)
                 }
             }
+        }
+    }
+
+    /// Opens a folder; right-click to play it.
+    private func button<Label: View>(_ child: FolderNode, @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            open(child)
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .disabled(!library.isAvailable(path: child.path + "/"))
+        .contextMenu {
+            folderMenu(child)
         }
     }
 
@@ -237,9 +226,14 @@ struct FolderTile: View {
         let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 9) {
             GeometryReader { geometry in
-                FolderCover(folder: folder, side: geometry.size.width, cornerRadius: 10)
+                FolderCover(folder: folder, side: geometry.size.width, cornerRadius: settings.look.page.coverRadius)
             }
             .aspectRatio(1, contentMode: .fit)
+            .overlay(alignment: .bottomLeading) {
+                if settings.look == .gallery {
+                    GalleryFolderBadge()
+                }
+            }
             .tileShadow(scheme)
             VStack(alignment: .leading, spacing: 1) {
                 Text(folder.name)
@@ -290,29 +284,12 @@ struct FolderCover: View {
 struct FolderRow: View {
     let folder: FolderNode
     @Environment(LibraryModel.self) private var library
-    @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
-        HStack(spacing: 12) {
+        PageRow(title: folder.name, detail: subtitle) {
             FolderCover(folder: folder, side: 36, cornerRadius: 6)
-            Text(folder.name)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.text)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(subtitle)
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(palette.secondaryText)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(palette.secondaryText.opacity(0.7))
         }
-        .frame(height: 46)
         .opacity(library.isAvailable(path: folder.path + "/") ? 1 : 0.5)
-        .contentShape(Rectangle())
     }
 
     private var subtitle: String {
@@ -338,7 +315,7 @@ struct FolderUnavailableView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let backTitle {
                 BackButton(title: backTitle)
-                    .padding(.horizontal, 40)
+                    .pageEdges()
             }
             ContentUnavailableView {
                 Label(folder.state == .noAccess ? "FlacDeck can't read “\(folder.name)”" : "“\(folder.name)” isn't connected",

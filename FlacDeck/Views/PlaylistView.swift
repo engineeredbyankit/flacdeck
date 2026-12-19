@@ -31,12 +31,14 @@ struct PlaylistView: View {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         SongRow(track: row.track, number: index + 1, showsAlbum: true)
                             .tag(row.id)
+                            .rowHighlight(row.id, in: $selection)
                     }
                     .onMove { source, destination in
                         move(source, to: destination, rows: rows, count: paths.count)
                     }
                 }
                 .clearScrollBackground()
+                .padding(.horizontal, settings.look.page.listEdge ?? 0)
                 .contextMenu(forSelectionType: String.self) { chosen in
                     let chosenTracks = rows.filter { chosen.contains($0.id) }.map(\.track)
                     Button(chosenTracks.count > 1 ? "Play \(chosenTracks.count) Songs" : "Play") {
@@ -53,6 +55,8 @@ struct PlaylistView: View {
                 .onDeleteCommand {
                     remove(selection, rows: rows)
                 }
+                .modifier(PlaylistsBackButton())
+                .fadesUnderToolbar()
                 .playerBarInset()
                 .navigationTitle(playlist.name)
             } else {
@@ -73,7 +77,7 @@ struct PlaylistView: View {
         }
         .confirmationDialog("Delete this playlist?", isPresented: $confirmingDelete) {
             Button("Delete Playlist", role: .destructive) {
-                ui.sidebar = .home
+                ui.sidebar = settings.isGlass ? .home : .playlists
                 playlists.delete(playlistID)
             }
         } message: {
@@ -88,7 +92,7 @@ struct PlaylistView: View {
                 .tileShadow(scheme)
             VStack(alignment: .leading, spacing: 4) {
                 Text(playlist.name)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: settings.look.page.titleSize, weight: .bold))
                     .tracking(-0.4)
                     .foregroundStyle(palette.text)
                     .lineLimit(2)
@@ -102,7 +106,7 @@ struct PlaylistView: View {
                     } label: {
                         Label("Add Songs", systemImage: "plus")
                     }
-                    .buttonStyle(CapsuleButtonStyle())
+                    .modifier(PageButtonLook())
                     Menu {
                         Button("Export…") {
                             app.exportPlaylist(playlistID)
@@ -120,7 +124,7 @@ struct PlaylistView: View {
                             .frame(width: 30, height: 30)
                     }
                     .menuStyle(.button)
-                    .buttonStyle(CapsuleButtonStyle())
+                    .modifier(PageButtonLook())
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Export, rename or delete this playlist")
@@ -129,7 +133,6 @@ struct PlaylistView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, 6)
         .padding(.bottom, 16)
         .overlay(alignment: .bottomLeading) {
             if tracks.isEmpty {
@@ -172,6 +175,27 @@ struct PlaylistView: View {
         let fullSource = IndexSet(source.compactMap { rows.indices.contains($0) ? rows[$0].index : nil })
         let fullDestination = destination < rows.count ? rows[destination].index : count
         playlists.move(from: fullSource, to: fullDestination, in: playlistID)
+    }
+}
+
+/// "‹ Playlists" above an open playlist, in the looks where playlists open from the Playlists
+/// page. Liquid Glass has them all in its sidebar.
+private struct PlaylistsBackButton: ViewModifier {
+    @Environment(UIState.self) private var ui
+    @Environment(AppSettings.self) private var settings
+
+    func body(content: Content) -> some View {
+        if settings.isGlass {
+            content
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                BackButton(title: "Playlists") {
+                    ui.sidebar = .playlists
+                }
+                .pageEdges()
+                content
+            }
+        }
     }
 }
 
@@ -233,7 +257,9 @@ struct AddSongsSheet: View {
     let playlistID: Int64
     @Environment(PlaylistModel.self) private var playlists
     @Environment(LibraryModel.self) private var library
+    @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var mode = Mode.songs
     @State private var query = ""
     @State private var chosen: [String] = []
@@ -252,23 +278,17 @@ struct AddSongsSheet: View {
                 Text("Add songs to \(playlists.playlist(id: playlistID)?.name ?? "the playlist")")
                     .font(.headline)
                 HStack(spacing: 10) {
-                    Picker("Pick from", selection: $mode) {
-                        ForEach(Mode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+                    SegmentedChoice(selection: $mode, options: Mode.allCases.map { ChoiceOption(value: $0, title: $0.rawValue) })
+                        .fixedSize()
                     if mode == .songs {
-                        TextField("Search songs", text: $query)
-                            .textFieldStyle(.roundedBorder)
+                        FilterField(prompt: "Search songs", text: $query, maxWidth: .infinity)
                     } else {
                         Spacer()
                     }
                     Button(mode == .songs ? "Select All" : "Select All Folders") {
                         selectAll(existing: existing)
                     }
+                    .buttonStyle(CapsuleButtonStyle())
                 }
             }
             .padding(18)
@@ -298,7 +318,8 @@ struct AddSongsSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
-                Button(chosen.count == 1 ? "Add 1 Song" : "Add \(chosen.count) Songs") {
+                .quietTint()
+                Button(chosen.isEmpty ? "Add Songs" : (chosen.count == 1 ? "Add 1 Song" : "Add \(chosen.count) Songs")) {
                     playlists.add(paths: chosen, to: playlistID)
                     dismiss()
                 }
@@ -315,25 +336,17 @@ struct AddSongsSheet: View {
         return List(tracks) { track in
             let inPlaylist = existing.contains(track.path)
             Toggle(isOn: binding(for: [track.path], existing: existing)) {
-                HStack(spacing: 10) {
-                    ArtworkView(track: track, size: 32, cornerRadius: 4)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(track.title)
-                            .lineLimit(1)
-                        Text(track.displayArtist)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+                HStack(spacing: 12) {
+                    ArtworkView(track: track, size: 36, cornerRadius: 6)
+                    names(track.title, track.displayArtist)
                     Spacer(minLength: 8)
                     if inPlaylist {
-                        Text("In playlist")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        note("In playlist")
                     }
                 }
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(CheckRowStyle())
+            .padding(.vertical, 3)
             .disabled(inPlaylist)
         }
         .scrollContentBackground(.hidden)
@@ -344,21 +357,43 @@ struct AddSongsSheet: View {
         return List(folders) { item in
             let paths = library.allSongs(under: item.node).map(\.path)
             Toggle(isOn: binding(for: paths, existing: existing)) {
-                HStack(spacing: 10) {
-                    FolderCover(folder: item.node, side: 32, cornerRadius: 4)
-                    Text(item.node.name)
-                        .lineLimit(1)
+                HStack(spacing: 12) {
+                    FolderCover(folder: item.node, side: 36, cornerRadius: 6)
+                    names(item.node.name)
                     Spacer(minLength: 8)
-                    Text(item.node.totalCount == 1 ? "1 song" : "\(item.node.totalCount.formatted()) songs")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    note(item.node.totalCount == 1 ? "1 song" : "\(item.node.totalCount.formatted()) songs")
                 }
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(CheckRowStyle())
+            .padding(.vertical, 3)
             .padding(.leading, CGFloat(item.depth) * 20)
             .disabled(paths.allSatisfy { existing.contains($0) })
         }
         .scrollContentBackground(.hidden)
+    }
+
+    /// Like a song in any other list.
+    private func names(_ title: String, _ detail: String? = nil) -> some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.text)
+                .lineLimit(1)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .monospacedDigit()
+            .foregroundStyle(Palette(scheme, glass: settings.isGlass).secondaryText)
     }
 
     /// On when every one of `paths` (not already in the playlist) is chosen.

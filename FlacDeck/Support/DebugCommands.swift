@@ -12,11 +12,11 @@ import Foundation
 ///     play <file or folder path> | playall | pause | resume | toggle | next | prev | stop
 ///     seek <seconds> | shuffle | repeat | rescan | reveal | view home|folders|songs|now|playlist <id>
 ///     search <text> | bench <file> | verify <file>|all
-///     theme system|light|dark | style standard|glass | layout grid|list | accent silver|cover | scrolltest
+///     theme system|light|dark | style glass|gallery|studio | glasscolor wallpaper|song | size <width> <height> | type <search text> | layout grid|list | accent silver|cover | scrolltest
 ///     view albums|artists | album <title> | artist <name> | volume <0-1>|mute | macvolume <0-1> | macmute on|off | pick <n> | sleep <minutes>|song|off|status
 ///     upnext | upnext move <from> <to> | upnext remove <index> | upnext clear | upnext add|next <title words> | shot [name]
 ///     lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists | widget [restart|cmd <command>] | watch on|off
-///     window close|status|tables|settings|sidebar|about|mini|drops | openurl <url> | openfiles <path>[|<path>…]
+///     window close|status|tables|settings|sidebar|about|mini|fullscreen|drops | openurl <url> | openfiles <path>[|<path>…]
 ///     folders | addfolder <path> | removefolder <path> | checkfolders | exclusive on|off | mem | quit
 ///     silence <seconds> | appname <bundle ID or -> [pid] | fixedvolume on|off
 ///     searchbench <text> | recentbench | playlist pathadd <id> <path> | playlist import <file> | playlist export <id> <file> | dithertest | favorite current|<title words>|list | info current|<title words>|off | replaygain off|track|album | capture start|<file> | silent on|off | output mac|<name> | testoutput on|off | eq off|<10 gains> [<bass> <treble>] | crossfade <seconds> | gainscan [stop] | compare <file>|<reference WAV> | mouse <window title>|<x> <y> [<to x> <to y>] [double] | keys <window title>|<text> | import lyrics <title words>|<file> | import eq <file>[|<file>…]
@@ -116,6 +116,7 @@ final class DebugCommands {
             case "albums": app.ui.sidebar = .albums
             case "artists": app.ui.sidebar = .artists
             case "now": app.ui.showNowPlaying = true
+            case "playlists": app.ui.sidebar = .playlists
             default: app.ui.sidebar = .folders
             }
         case "album":
@@ -214,12 +215,31 @@ final class DebugCommands {
             DebugLog.log("upnext (\(player.upNext.count)): " + titles.joined(separator: " | "))
         case "shot":
             Self.snapshotWindows(name: argument.isEmpty ? "shot" : argument)
+        case "realshot":
+            // realshot [name]: FlacDeck's own windows as the screen shows them, Liquid Glass included.
+            Self.photographWindows(name: argument.isEmpty ? "real" : argument)
         case "theme":
             app.settings.appearance = AppearanceMode(rawValue: argument) ?? .system
         case "style":
-            app.settings.windowStyle = WindowStyle(rawValue: argument) ?? .glass
+            app.settings.windowStyle = WindowStyle(saved: argument) ?? .glass
+        case "glasscolor":
+            app.settings.glassColor = GlassColor(rawValue: argument) ?? .wallpaper
+        case "plainglass":
+            // plainglass on|off: Liquid Glass drawn as plain panels, which `shot` can show.
+            GlassDebug.shared.drawsPlain = argument == "on"
+        case "type":
+            // type <text>: what's in the search field.
+            app.ui.searchText = argument
+        case "size":
+            // size <width> <height>: the main window.
+            let numbers = argument.split(separator: " ").compactMap { Double($0) }
+            if numbers.count == 2 {
+                MainWindow.resizeForDebug(to: NSSize(width: numbers[0], height: numbers[1]))
+            }
         case "layout":
-            app.settings.folderLayout = FolderLayout(rawValue: argument) ?? .grid
+            // layout [folders|albums|artists|playlists] grid|list
+            let words = argument.split(separator: " ").map(String.init)
+            app.settings.setLayout(PageLayout(rawValue: words.last ?? "") ?? .grid, of: LayoutPage(rawValue: words.first ?? "") ?? .folders)
         case "scrolltest":
             NotificationCenter.default.post(name: .flacDeckScrollTest, object: nil)
         case "lyrics" where argument == "download":
@@ -287,6 +307,10 @@ final class DebugCommands {
             }
             if argument == "mini" {
                 MainWindow.openMiniForDebug()
+            }
+            if argument == "fullscreen" {
+                // In or out of full screen, like the green button.
+                MainWindow.toggleFullScreenForDebug()
             }
             if argument == "drops" {
                 // Which windows take files dragged from Finder (MusicDrop). SwiftUI puts a
@@ -741,6 +765,25 @@ final class DebugCommands {
             try? await Task.sleep(for: .milliseconds(350))
             let equalizer = DebugCommands.shared.app?.settings.equalizer
             DebugLog.log("mouse: done in \(title), app active \(NSApplication.shared.isActive), key window \(window.isKeyWindow); equalizer \(equalizer?.isOn == true ? "on" : "off") \(equalizer?.gains ?? [])")
+        }
+    }
+
+    /// Asks the window server for FlacDeck's own windows, so materials come out right (an app may
+    /// do that with its own windows without any permission). The function is hidden from Swift.
+    private static func photographWindows(name: String) {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        let folder = DebugLog.folder.appending(path: "shots", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for window in NSApplication.shared.windows where window.isVisible && window.frame.width > 100 {
+            // 8: only this window. 1: without its shadow.
+            guard let image = capture(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue(),
+                  let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
+            let title = window.title.isEmpty ? "window\(window.windowNumber)" : window.title
+            let url = folder.appending(path: "\(name)-\(title.replacingOccurrences(of: "/", with: "-")).png")
+            try? data.write(to: url)
+            DebugLog.log("realshot: \(url.lastPathComponent) \(image.width)x\(image.height)")
         }
     }
 

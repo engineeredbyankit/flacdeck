@@ -11,6 +11,8 @@ nonisolated enum SidebarItem: Hashable, Sendable {
     case artists
     case allSongs
     case favorites
+    /// Every playlist as a page of its own (Gallery and Studio).
+    case playlists
     case playlist(Int64)
 }
 
@@ -23,6 +25,7 @@ final class UIState {
                 lastLibrarySection = sidebar
             }
             if sidebar != oldValue {
+                endSearch()
                 // Each section opens at its top. Only the one opening: the pages of the one
                 // closing stay as they are while its view goes away.
                 switch sidebar {
@@ -39,15 +42,41 @@ final class UIState {
 
     /// Now Playing is a sidebar section, so the split view swaps the detail column the normal
     /// way. (As a separate flag, an open folder stayed on screen over it.)
+    /// False while search results are in its place, so a click on the song shows it again.
     var showNowPlaying: Bool {
-        get { sidebar == .nowPlaying }
+        get { sidebar == .nowPlaying && !showsSearchResults }
         set {
             if newValue {
+                endSearch()
                 sidebar = .nowPlaying
             } else if sidebar == .nowPlaying {
                 sidebar = lastLibrarySection
             }
         }
+    }
+    /// What's typed in the search field. While there's something, the results take the page's place.
+    var searchText = ""
+    var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Follows isSearching, set by RootView.
+    var showsSearchResults = false
+
+    /// Clears the search field, so the page shows again. Opening anything does this, also what's
+    /// in the section that's already open, and also while the window is closed.
+    func endSearch() {
+        searchText = ""
+        showsSearchResults = false
+    }
+    /// The playlist being renamed or deleted. RootView asks.
+    var renamingPlaylist: Int64?
+    var deletingPlaylist: Int64?
+    /// What's in the Rename dialog's field.
+    var renameText = ""
+
+    /// Opens the Rename dialog. The old name goes in first: then it's selected when the dialog
+    /// opens, and typing replaces it.
+    func askToRename(playlist id: Int64, named name: String) {
+        renameText = name
+        renamingPlaylist = id
     }
     /// Bumped to move keyboard focus to the search field.
     var searchFocusRequest = 0
@@ -99,16 +128,19 @@ final class UIState {
     }
 
     func open(album id: String) {
+        endSearch()
         albumToOpen = id
         sidebar = .albums
     }
 
     func open(artist id: String) {
+        endSearch()
         artistToOpen = id
         sidebar = .artists
     }
 
     func open(folder path: String) {
+        endSearch()
         folderToOpen = path
         sidebar = .folders
     }
@@ -178,7 +210,7 @@ final class AppModel {
         player.onStateChange = { [weak widgetBridge] in
             widgetBridge?.playerChanged()
         }
-        // The widget follows the look too: window style, light or dark, the song's color.
+        // The widget follows the accent and the glass color too.
         settings.onLookChange = { [weak widgetBridge] in
             widgetBridge?.playerChanged()
         }

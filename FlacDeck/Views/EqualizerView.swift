@@ -80,6 +80,7 @@ struct EqualizerView: View {
                 withAnimation(.easeOut(duration: 0.2)) { change(turnsOn: false) { $0.isOn = on } }
             }))
             .toggleStyle(.checkbox)
+            .switchTint()
             .font(.system(size: 13, weight: .semibold))
             Text(current?.name ?? "Custom")
                 .font(.system(size: 13))

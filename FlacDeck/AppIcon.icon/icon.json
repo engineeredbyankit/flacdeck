@@ -6,7 +6,7 @@
     {
       "appearance" : "dark",
       "value" : {
-        "solid" : "srgb:0.06667,0.07059,0.08627,1.00000"
+        "solid" : "srgb:0.05098,0.05098,0.05490,1.00000"
       }
     }
   ],
@@ -20,79 +20,12 @@
               "value" : true
             },
             {
-              "appearance" : "dark",
-              "value" : false
-            }
-          ],
-          "image-name" : "FlacDeck_Graphite_Enhanced.png",
-          "name" : "FlacDeck_Graphite_Enhanced",
-          "position" : {
-            "scale" : 1.204,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
-        }
-      ],
-      "name" : "Graphite",
-      "shadow" : {
-        "kind" : "none",
-        "opacity" : 0.5
-      },
-      "specular" : false,
-      "translucency" : {
-        "enabled" : false,
-        "value" : 0.5
-      }
-    },
-    {
-      "layers" : [
-        {
-          "glass" : false,
-          "hidden-specializations" : [
-            {
-              "value" : true
-            },
-            {
               "appearance" : "tinted",
               "value" : false
             }
           ],
-          "image-name" : "5-note-mono.png",
-          "name" : "5-note-mono"
-        },
-        {
-          "glass" : false,
-          "hidden-specializations" : [
-            {
-              "value" : true
-            },
-            {
-              "appearance" : "dark",
-              "value" : true
-            }
-          ],
-          "image-name" : "4-note-dark.png",
-          "name" : "4-note-dark"
-        },
-        {
-          "glass" : false,
-          "hidden-specializations" : [
-            {
-              "value" : false
-            },
-            {
-              "appearance" : "dark",
-              "value" : true
-            },
-            {
-              "appearance" : "tinted",
-              "value" : true
-            }
-          ],
-          "image-name" : "3-note-light.png",
-          "name" : "3-note-light"
+          "image-name" : "note-mono.png",
+          "name" : "note-mono"
         }
       ],
       "name" : "Note",
@@ -116,11 +49,11 @@
             },
             {
               "appearance" : "dark",
-              "value" : true
+              "value" : false
             }
           ],
-          "image-name" : "2-tile-dark.png",
-          "name" : "2-tile-dark"
+          "image-name" : "logo-dark.png",
+          "name" : "logo-dark"
         },
         {
           "glass" : false,
@@ -137,11 +70,11 @@
               "value" : true
             }
           ],
-          "image-name" : "1-tile-light.png",
-          "name" : "1-tile-light"
+          "image-name" : "logo-light.png",
+          "name" : "logo-light"
         }
       ],
-      "name" : "Tile",
+      "name" : "Logo",
       "shadow" : {
         "kind" : "none",
         "opacity" : 0.5

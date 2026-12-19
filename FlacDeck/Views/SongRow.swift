@@ -9,6 +9,7 @@ struct SongRow: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryModel.self) private var library
+    @Environment(ThemeModel.self) private var theme
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -16,22 +17,38 @@ struct SongRow: View {
         let isCurrent = player.currentTrack?.path == track.path
         // A song on a drive that isn't connected (in a playlist or the queue) shows greyed out.
         let isAvailable = library.isAvailable(track)
+        // In lists without numbers the covers line up with the page's title, and the playing song
+        // has its speaker on the cover.
+        let speakerOnCover = number == nil
         HStack(spacing: 12) {
-            ZStack(alignment: .trailing) {
-                if isCurrent {
-                    Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.tint)
-                } else if let number {
-                    Text("\(number)")
-                        .font(.system(size: 12))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.secondaryText)
+            if !speakerOnCover {
+                ZStack(alignment: .trailing) {
+                    if isCurrent {
+                        Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.accent(for: scheme, settings: settings))
+                    } else if let number {
+                        Text("\(number)")
+                            .font(.system(size: 12))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.secondaryText)
+                    }
                 }
+                .frame(width: 24, alignment: .trailing)
             }
-            .frame(width: 24, alignment: .trailing)
 
             ArtworkView(track: track, size: 36, cornerRadius: 6)
+                .overlay {
+                    if speakerOnCover, isCurrent {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(.black.opacity(0.55))
+                            .overlay {
+                                Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                    }
+                }
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title)
@@ -52,7 +69,7 @@ struct SongRow: View {
                     .foregroundStyle(palette.secondaryText)
                     .help("On a drive that isn't connected")
             }
-            FormatChip(text: track.formatSummary, small: true)
+            FormatLabel(track: track)
             Text(Format.time(track.duration))
                 .font(.system(size: 12))
                 .monospacedDigit()
@@ -62,6 +79,8 @@ struct SongRow: View {
         .padding(.vertical, 3)
         .opacity(isAvailable ? 1 : 0.45)
         .contentShape(Rectangle())
+        // The line under it starts at the title, with a number in front or without.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in speakerOnCover ? 48 : 84 }
     }
 }
 

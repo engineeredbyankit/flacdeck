@@ -19,6 +19,7 @@ struct SettingsView: View {
             .padding(.bottom, 2)
             switch page {
             case .general: GeneralSettings()
+            case .appearance: AppearanceSettings()
             case .lyrics: LyricsSettings()
             case .library: LibrarySettings()
             case .playback: PlaybackSettings()
@@ -28,13 +29,14 @@ struct SettingsView: View {
         }
         .frame(width: 560)
         .navigationTitle(page.title)
-        .songTint()
+        .quietTint()
         .windowBackground()
     }
 }
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general
+    case appearance
     case lyrics
     case library
     case playback
@@ -46,6 +48,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
+        case .appearance: "Appearance"
         case .lyrics: "Lyrics"
         case .library: "Library"
         case .playback: "Playback"
@@ -57,6 +60,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
+        case .appearance: "circle.lefthalf.filled"
         case .lyrics: "quote.bubble"
         case .library: "folder"
         case .playback: "play.circle"
@@ -83,7 +87,7 @@ private struct SettingsPageButton: View {
                 Text(page.title)
                     .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
             }
-            .frame(width: 66, height: 48)
+            .frame(width: 70, height: 48)
             .foregroundStyle(isSelected ? palette.text : palette.secondaryText)
             .background {
                 if isSelected {
@@ -95,6 +99,29 @@ private struct SettingsPageButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// A keyboard shortcut, each key on its own cap.
+private struct KeyCaps: View {
+    let keys: [String]
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(spacing: 4) {
+            ForEach(keys, id: \.self) { key in
+                Text(key)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .frame(width: 24, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(palette.field))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(palette.line, lineWidth: 1))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Option Command M")
     }
 }
 
@@ -137,46 +164,9 @@ private struct GeneralSettings: View {
     var body: some View {
         @Bindable var settings = settings
         @Bindable var updates = updates
-        let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 20) {
-            SettingRow(title: "Appearance", help: "Dark is pure black. Light is silver, like the icon.") {
-                SegmentedChoice(selection: $settings.appearance, options: AppearanceMode.allCases.map {
-                    ChoiceOption(value: $0, title: $0.title)
-                }, metal: true)
-            }
-            if AppSettings.glassAvailable {
-                SettingRow(title: "Window style", help: "Liquid Glass lets the desktop show through the window, in light and dark mode. Standard is solid.") {
-                    SegmentedChoice(selection: $settings.windowStyle, options: WindowStyle.allCases.map {
-                        ChoiceOption(value: $0, title: $0.title)
-                    }, metal: true)
-                }
-            }
-            SettingRow(title: "Accent", help: "Silver matches the FlacDeck icon. From the cover takes the playing song’s colors.") {
-                SegmentedChoice(selection: $settings.accent, options: AccentStyle.allCases.map {
-                    ChoiceOption(value: $0, title: $0.title)
-                }, metal: true)
-            }
-            SettingRow(title: "Folders", help: "How the Folders page shows your folders.") {
-                SegmentedChoice(selection: $settings.folderLayout, options: [
-                    ChoiceOption(value: FolderLayout.grid, title: "Grid"),
-                    ChoiceOption(value: FolderLayout.list, title: "List"),
-                ], metal: true)
-            }
-            Rectangle()
-                .fill(palette.line)
-                .frame(height: 1)
-            SettingRow(title: "Toolbar") {
-                Toggle("Show the light and dark button", isOn: $settings.showThemeButton)
-                    .toggleStyle(.checkbox)
-            }
             SettingRow(title: "Mini player", help: "Opens it from anywhere in the app. It floats above other windows and shows on every desktop.") {
-                Text("⌥⌘M")
-                    .font(.system(size: 12, weight: .semibold))
-                    .monospaced()
-                    .foregroundStyle(palette.text)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(palette.chipBorder, lineWidth: 1))
+                KeyCaps(keys: ["⌥", "⌘", "M"])
             }
             SettingRow(title: "Music files", help: defaultPlayerNote ?? "Finder then opens FLAC, MP3, M4A, WAV and every other kind of file FlacDeck plays with it when you double-click them. To change it back, pick a file in Finder, choose Get Info, and set Open with.") {
                 Button(isDefaultPlayer ? "FlacDeck Is the Default Player" : "Make FlacDeck the Default Player") {
@@ -192,6 +182,7 @@ private struct GeneralSettings: View {
                 HStack(spacing: 12) {
                     Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
                         .toggleStyle(.checkbox)
+                        .switchTint()
                     Button("Check Now") {
                         updates.checkNow()
                     }
@@ -202,7 +193,67 @@ private struct GeneralSettings: View {
                 SettingRow(title: "Usage count", help: "Once a day FlacDeck tells TelemetryDeck it was used, so I can see how many people use it. It sends a random ID made on this Mac and the app version, nothing about your music.") {
                     Toggle("Count me as a FlacDeck user", isOn: $settings.shareUsageCount)
                         .toggleStyle(.checkbox)
+                        .switchTint()
                 }
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 18)
+        .padding(.bottom, 24)
+    }
+}
+
+/// How FlacDeck looks: dark or light, which of the three looks, and where its colors come from.
+private struct AppearanceSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+
+    var body: some View {
+        @Bindable var settings = settings
+        VStack(alignment: .leading, spacing: 20) {
+            SettingRow(title: "Appearance", help: "Every look has a dark and a light version.") {
+                SegmentedChoice(selection: $settings.appearance, options: AppearanceMode.allCases.map {
+                    ChoiceOption(value: $0, title: $0.title)
+                }, metal: true)
+            }
+            SettingRow(title: "Look", help: AppSettings.glassAvailable
+                ? "Liquid Glass lets your desktop shine through. Gallery has the player on the left, Studio on the right, and both are solid."
+                : "Gallery has the player on the left, Studio on the right. Liquid Glass needs macOS 26.") {
+                PreviewChoice(name: "Look", selection: Binding(get: { settings.look }, set: { settings.windowStyle = $0 }),
+                              options: WindowStyle.available.map { .init(value: $0, title: $0.title) }, width: 107) { look in
+                    LookPreview(look: look)
+                }
+            }
+            if settings.isGlass {
+                SettingRow(title: "Glass color") {
+                    PreviewChoice(name: "Glass color", selection: $settings.glassColor, options: GlassColor.allCases.map {
+                        .init(value: $0, title: $0.title, detail: $0 == .wallpaper ? "Calm, and always the same" : "Changes with every cover")
+                    }, width: 166) { color in
+                        if color == .wallpaper {
+                            GlassPreview(left: Color(hex: 0x4E86BC), right: Color(hex: 0x8458B8))
+                        } else {
+                            // The playing song's own color, when there is one.
+                            let song = theme.coverColor(for: .dark) ?? Color(hex: 0x3D50F0)
+                            GlassPreview(left: song, right: song.mix(with: Color(hex: 0xC8703A), amount: 0.6), tint: song)
+                        }
+                    }
+                }
+            }
+            SettingRow(title: "Accent", help: "Silver stays the same. From the cover takes the playing song’s colors.") {
+                SegmentedChoice(selection: $settings.accent, options: AccentStyle.allCases.map {
+                    ChoiceOption(value: $0, title: $0.title)
+                }, metal: true)
+            }
+            SettingRow(title: "Folders", help: "How the Folders page shows your folders. \(settings.isGlass ? "Albums and Artists" : "Albums, Artists and Playlists") have the same choice at the top of the page.") {
+                SegmentedChoice(selection: Binding(get: { settings.layout(of: .folders) }, set: { settings.setLayout($0, of: .folders) }), options: [
+                    ChoiceOption(value: PageLayout.grid, title: "Grid"),
+                    ChoiceOption(value: PageLayout.list, title: "List"),
+                ], metal: true)
+            }
+            SettingRow(title: "Toolbar") {
+                Toggle("Show the light and dark button", isOn: $settings.showThemeButton)
+                    .toggleStyle(.checkbox)
+                    .switchTint()
             }
         }
         .padding(.horizontal, 28)
@@ -225,7 +276,9 @@ private struct LyricsSettings: View {
         Form {
             Section {
                 Toggle("Show lyrics on Now Playing", isOn: $settings.showLyrics)
+                    .switchTint()
                 Toggle("Look for lyrics online (lrclib.net)", isOn: $settings.lyricsOnline)
+                    .switchTint()
             } footer: {
                 Text("FlacDeck uses lyrics in this order: ones you added, an .lrc file next to the song, the song's own tags, then lrclib.net, a free lyrics site. Lyrics it finds are saved, so they work offline.")
                     .font(.callout)
@@ -358,6 +411,7 @@ private struct LibrarySettings: View {
                     }
                 }
                 Toggle("Watch the folders for changes", isOn: watching)
+                    .switchTint()
                 if let checked = library.lastScanAt {
                     LabeledContent("Last checked") {
                         Text("\(checked.formatted(date: .omitted, time: .shortened)), \(library.lastScanNote)")
@@ -455,6 +509,7 @@ private struct SoundSettings: View {
             }
             Section {
                 Toggle("Exclusive mode", isOn: exclusive)
+                    .switchTint()
                 Text("While a song plays, FlacDeck has the output to itself: macOS moves other apps and alert sounds to another output, like your Mac's speakers, so they don't mix into the music. The volume keys go with them, so use FlacDeck's volume bar. When you pause, everything goes back. An app where you picked this output by hand can still play through it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
