@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import WidgetKit
 
-/// What the desktop widget shows. Written as JSON next to a small cover, in
+/// What the desktop widget shows. Written as JSON next to the covers, in
 /// ~/Library/Application Support/FlacDeck/Widget, which the widget is allowed to read.
 nonisolated struct WidgetPayload: Codable, Equatable, Sendable {
     var title: String
@@ -10,17 +10,18 @@ nonisolated struct WidgetPayload: Codable, Equatable, Sendable {
     var isPlaying: Bool
     var hasCover: Bool
     var path: String
-    /// "glass", or "standard" before macOS 26. The widget is Liquid Glass with every look: it
-    /// lies on the desktop, not in a FlacDeck window.
-    var style: String
-    /// "system", "light" or "dark", like FlacDeck's windows.
-    var appearance: String
+    /// "FLAC 24/96", and whether that's hi-res, which gets an outline.
+    var format: String
+    var isHiRes: Bool
     /// The accent for dark and for light backgrounds ("#RRGGBB"): silver, or the song's
     /// color with the From the cover accent (silver again when the cover gives none).
     var accentDark: String
     var accentLight: String
     /// True when the accent is the song's color, so the play button takes it instead of metal.
     var coverAccent: Bool
+    /// The song's color for dark and for light, when the glass takes its color from the song.
+    var glowDark: String?
+    var glowLight: String?
     /// The next few songs, for the large widget sizes.
     var upNext: [WidgetSong]
     /// Where the song was at `writtenAt`, so the widget's progress bar can run on its own.
@@ -41,6 +42,9 @@ nonisolated struct WidgetPayload: Codable, Equatable, Sendable {
 nonisolated struct WidgetSong: Codable, Equatable, Sendable {
     var title: String
     var artist: String
+    var duration: Double
+    /// The name of its small cover in the folder, when it has one.
+    var cover: String?
 }
 
 nonisolated struct WidgetPlaylist: Codable, Equatable, Sendable {
@@ -76,6 +80,9 @@ final class WidgetBridge {
     /// The song whose cover is in cover.jpg, and the song whose cover was last looked for.
     private var coverPath: String?
     private var coverCheckedPath: String?
+    /// Up Next's small covers: the file for each song, or nil inside for a song without a cover.
+    private var nextCovers: [String: String?] = [:]
+    private var nextTask: Task<Void, Never>?
 
     init(player: PlayerController, settings: AppSettings, theme: ThemeModel, playlists: PlaylistModel, library: LibraryModel) {
         self.player = player
@@ -103,19 +110,26 @@ final class WidgetBridge {
     func playerChanged() {
         guard let player else { return }
         let track = player.currentTrack
+        // Up Next has three rows. The covers of the songs after those are made ahead.
+        let next = player.upcoming(limit: 5).map(\.track)
         let accent = theme.accentPair(settings: settings)
+        let glow = settings.glassColor == .song ? theme.tint : nil
         let payload = WidgetPayload(
             title: track?.title ?? "Not playing",
             artist: track?.displayArtist ?? "FlacDeck",
             isPlaying: player.isPlaying,
             hasCover: false,
             path: track?.path ?? "",
-            style: AppSettings.glassAvailable ? "glass" : "standard",
-            appearance: settings.appearance.rawValue,
+            format: track?.formatSummary ?? "",
+            isHiRes: track?.isHiRes ?? false,
             accentDark: accent.onDark.hex,
             accentLight: accent.onLight.hex,
             coverAccent: settings.usesCoverColors && theme.tint != nil,
-            upNext: player.upcoming(limit: 5).map { WidgetSong(title: $0.track.title, artist: $0.track.displayArtist) },
+            glowDark: glow?.onDark.hex,
+            glowLight: glow?.onLight.hex,
+            upNext: next.prefix(3).map {
+                WidgetSong(title: $0.title, artist: $0.displayArtist, duration: $0.duration, cover: nextCovers[$0.path] ?? nil)
+            },
             position: player.position,
             duration: player.duration,
             writtenAt: Date().timeIntervalSince1970,
@@ -142,6 +156,7 @@ final class WidgetBridge {
                 compare.position = last.position
             }
         }
+        makeNextCovers(for: next)
         guard compare != last else { return }
 
         if payload.path == coverPath {
@@ -166,8 +181,8 @@ final class WidgetBridge {
                 }
                 var jpeg: Data?
                 if let track {
-                    let cover = await ArtworkStore.shared.cgImage(for: track, pixelSize: 360)
-                    jpeg = cover.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .jpeg, properties: [.compressionFactor: 0.9]) }
+                    // The extra large widget shows it 312 points wide.
+                    jpeg = await ArtworkStore.shared.cgImage(for: track, pixelSize: 624).flatMap(Self.jpeg)
                 }
                 guard !Task.isCancelled, last?.path == path, let jpeg else { return }
                 try? jpeg.write(to: Self.folder.appending(path: "cover.jpg"), options: .atomic)
@@ -179,6 +194,41 @@ final class WidgetBridge {
             }
         }
         scheduleReload()
+    }
+
+    nonisolated private static func jpeg(_ image: CGImage) -> Data? {
+        NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+    }
+
+    /// Makes the small covers Up Next doesn't have yet and shows them, and removes the ones it
+    /// doesn't need anymore.
+    private func makeNextCovers(for next: [Track]) {
+        let missing = next.filter { nextCovers[$0.path] == nil }
+        guard !missing.isEmpty else { return }
+        nextTask?.cancel()
+        nextTask = Task {
+            for track in missing {
+                let data = await ArtworkStore.shared.cgImage(for: track, pixelSize: 96).flatMap(Self.jpeg)
+                guard !Task.isCancelled else { return }
+                let name = Self.fileName(for: track)
+                let saved = data.flatMap { try? $0.write(to: Self.folder.appending(path: name), options: .atomic) } != nil
+                nextCovers.updateValue(saved ? name : nil, forKey: track.path)
+            }
+            let needed = Set(next.map(\.path))
+            nextCovers = nextCovers.filter { needed.contains($0.key) }
+            let files = Set(nextCovers.values.compactMap(\.self))
+            for file in (try? FileManager.default.contentsOfDirectory(atPath: Self.folder.path(percentEncoded: false))) ?? []
+            where file.hasPrefix("next-") && !files.contains(file) {
+                try? FileManager.default.removeItem(at: Self.folder.appending(path: file))
+            }
+            playerChanged()
+        }
+    }
+
+    /// The same for a song every time, and another one when its file changes.
+    nonisolated private static func fileName(for track: Track) -> String {
+        let hash = "\(track.path)|\(Int(track.modifiedAt))".utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        return "next-\(String(hash, radix: 16)).jpg"
     }
 
     /// Waits for a cover that's still being made, at most a second. Returns right away when

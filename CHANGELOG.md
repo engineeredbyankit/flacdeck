@@ -10,7 +10,7 @@ What changed in each version of FlacDeck. The DMGs are on the [Releases](https:/
 - Studio: small section icons on the left, and the cover, controls and Up Next always on the right
 - A Playlists page with every playlist as a cover, in Gallery and Studio
 - New logo: the music note in steel on a spun metal disc, with the inside of the ribbon in copper. The app icon has a light and a dark version and works with the clear and tinted icon styles
-- The desktop widget is clear Liquid Glass on macOS 26 and later, in place of silver, with every look
+- The desktop widget is redone to match: the play button in metal, the logo on the cover, a thin progress bar, and in the large sizes the song's format and Up Next with covers in a silver card. It's dark or light like your Mac, and with macOS's clear and tinted widget styles it's on glass
 - All Songs: the Time column isn't cut off anymore, and only hi-res songs have the box around their format, so they stand out
 - Settings doesn't overlap the playlists at the bottom of the sidebar anymore, and New Playlist is the + next to Playlists
 - Page titles are at the same height on every page

@@ -210,7 +210,7 @@ final class AppModel {
         player.onStateChange = { [weak widgetBridge] in
             widgetBridge?.playerChanged()
         }
-        // The widget follows the look too: window style, light or dark, the song's color.
+        // The widget follows the accent and the glass color too.
         settings.onLookChange = { [weak widgetBridge] in
             widgetBridge?.playerChanged()
         }

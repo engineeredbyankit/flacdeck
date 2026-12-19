@@ -114,7 +114,10 @@ final class AppSettings {
 
     /// Where the Liquid Glass look takes its color from.
     var glassColor: GlassColor {
-        didSet { defaults.set(glassColor.rawValue, forKey: Keys.glassColor) }
+        didSet {
+            defaults.set(glassColor.rawValue, forKey: Keys.glassColor)
+            onLookChange?()
+        }
     }
 
     /// Silver, or the color of the playing song's cover for buttons, progress and lyrics.
