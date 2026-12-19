@@ -17,6 +17,7 @@ What changed in each version of FlacDeck. The DMGs are on the [Releases](https:/
 - When another app stops using the output, the note about it goes away after a few seconds and the song plays at its own sample rate again. It used to stay until FlacDeck was started again
 - Home doesn't show a playlist and the folder with the same name next to each other
 - Save… in Up Next is now called Save as Playlist
+- ⌘L shows the playing song from every page, and right after launch. It used to work only once the Playback menu had been opened
 
 ## 1.3 (2026-12-19)
 
