@@ -240,6 +240,17 @@ struct SongTint: ViewModifier {
     }
 }
 
+private struct SwitchTint: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let isSilver = !settings.usesCoverColors || theme.coverColor(for: scheme) == nil
+        content.tint(isSilver && scheme == .dark ? Color(hex: 0x7F8691) : theme.accent(for: scheme, settings: settings))
+    }
+}
+
 /// The window behind everything: pure black, silver, or Liquid Glass that shows the desktop.
 struct WindowBackground: ViewModifier {
     @Environment(AppSettings.self) private var settings
@@ -362,6 +373,12 @@ struct SheetBackground: ViewModifier {
 extension View {
     func songTint() -> some View {
         modifier(SongTint())
+    }
+
+    /// For switches: macOS puts a white knob on them, which the Silver accent hardly shows in dark
+    /// mode. There it's a deeper silver.
+    func switchTint() -> some View {
+        modifier(SwitchTint())
     }
 
     func windowBackground() -> some View {
@@ -812,6 +829,7 @@ struct PlayingBadge: View {
 struct FilterField: View {
     let prompt: String
     @Binding var text: String
+    var maxWidth: CGFloat = 220
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
 
@@ -840,7 +858,7 @@ struct FilterField: View {
             }
         }
         .padding(.horizontal, 9)
-        .frame(minWidth: 140, idealWidth: 220, maxWidth: 220)
+        .frame(minWidth: 140, idealWidth: 220, maxWidth: maxWidth)
         .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.field))
         .accessibilityElement(children: .contain)
@@ -933,6 +951,35 @@ struct PageButtonLook: ViewModifier {
 }
 
 // MARK: Choices
+
+/// A round check mark in front of a row, like the ones in Settings. A click anywhere on the row
+/// switches it.
+struct CheckRowStyle: ToggleStyle {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 17))
+                    .foregroundStyle(configuration.isOn ? palette.text : palette.secondaryText.opacity(0.7))
+                    .frame(width: 20)
+                configuration.label
+            }
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
+    }
+}
 
 /// One choice in a SegmentedChoice: a word, a symbol, or both.
 struct ChoiceOption<Value: Hashable> {

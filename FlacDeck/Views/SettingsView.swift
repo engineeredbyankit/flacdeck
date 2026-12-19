@@ -102,6 +102,29 @@ private struct SettingsPageButton: View {
     }
 }
 
+/// A keyboard shortcut, each key on its own cap.
+private struct KeyCaps: View {
+    let keys: [String]
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(spacing: 4) {
+            ForEach(keys, id: \.self) { key in
+                Text(key)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .frame(width: 24, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(palette.field))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(palette.line, lineWidth: 1))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Option Command M")
+    }
+}
+
 /// A setting: its name on the left, the choice and a line about it on the right.
 private struct SettingRow<Control: View>: View {
     let title: String
@@ -141,16 +164,9 @@ private struct GeneralSettings: View {
     var body: some View {
         @Bindable var settings = settings
         @Bindable var updates = updates
-        let palette = Palette(scheme, glass: settings.isGlass)
         VStack(alignment: .leading, spacing: 20) {
             SettingRow(title: "Mini player", help: "Opens it from anywhere in the app. It floats above other windows and shows on every desktop.") {
-                Text("⌥⌘M")
-                    .font(.system(size: 12, weight: .semibold))
-                    .monospaced()
-                    .foregroundStyle(palette.text)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(palette.chipBorder, lineWidth: 1))
+                KeyCaps(keys: ["⌥", "⌘", "M"])
             }
             SettingRow(title: "Music files", help: defaultPlayerNote ?? "Finder then opens FLAC, MP3, M4A, WAV and every other kind of file FlacDeck plays with it when you double-click them. To change it back, pick a file in Finder, choose Get Info, and set Open with.") {
                 Button(isDefaultPlayer ? "FlacDeck Is the Default Player" : "Make FlacDeck the Default Player") {
@@ -257,7 +273,9 @@ private struct LyricsSettings: View {
         Form {
             Section {
                 Toggle("Show lyrics on Now Playing", isOn: $settings.showLyrics)
+                    .switchTint()
                 Toggle("Look for lyrics online (lrclib.net)", isOn: $settings.lyricsOnline)
+                    .switchTint()
             } footer: {
                 Text("FlacDeck uses lyrics in this order: ones you added, an .lrc file next to the song, the song's own tags, then lrclib.net, a free lyrics site. Lyrics it finds are saved, so they work offline.")
                     .font(.callout)
@@ -390,6 +408,7 @@ private struct LibrarySettings: View {
                     }
                 }
                 Toggle("Watch the folders for changes", isOn: watching)
+                    .switchTint()
                 if let checked = library.lastScanAt {
                     LabeledContent("Last checked") {
                         Text("\(checked.formatted(date: .omitted, time: .shortened)), \(library.lastScanNote)")
@@ -487,6 +506,7 @@ private struct SoundSettings: View {
             }
             Section {
                 Toggle("Exclusive mode", isOn: exclusive)
+                    .switchTint()
                 Text("While a song plays, FlacDeck has the output to itself: macOS moves other apps and alert sounds to another output, like your Mac's speakers, so they don't mix into the music. The volume keys go with them, so use FlacDeck's volume bar. When you pause, everything goes back. An app where you picked this output by hand can still play through it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
