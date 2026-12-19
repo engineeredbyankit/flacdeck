@@ -90,29 +90,19 @@ private struct PageEdges: ViewModifier {
 /// player and those buttons in their shells, always there.
 private struct PageFrame: ViewModifier {
     @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let top = settings.look.page.top
         if settings.isGlass {
             content
                 .safeAreaPadding(.top, top)
+                .modifier(PlayerBarFade())
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     PlayerBar()
                         .frame(maxWidth: 860)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 16)
                         .frame(maxWidth: .infinity)
-                        // The page fades out behind the bar, so nothing peeks out below it.
-                        .background {
-                            let edge: Color = scheme == .dark ? .black : Color(hex: 0xF4F5F7)
-                            LinearGradient(stops: [
-                                .init(color: edge.opacity(0), location: 0),
-                                .init(color: edge.opacity(0.25), location: 0.4),
-                                .init(color: edge.opacity(0.94), location: 0.82),
-                            ], startPoint: .top, endPoint: .bottom)
-                            .allowsHitTesting(false)
-                        }
                 }
                 .hidesToolbarTitle()
                 .mainToolbar()
@@ -120,6 +110,34 @@ private struct PageFrame: ViewModifier {
             content
                 .safeAreaPadding(.top, top)
                 .hidesToolbarTitle()
+        }
+    }
+}
+
+/// The page fades out just before the floating player bar. Without it, names and covers shimmer
+/// through the glass and peek out around it.
+private struct PlayerBarFade: ViewModifier {
+    /// How far above the bar it starts, and how far into the bar it goes on.
+    private static let above: CGFloat = 26
+    private static let into: CGFloat = 14
+
+    func body(content: Content) -> some View {
+        content.mask {
+            GeometryReader { geometry in
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black.opacity(0.72), location: 0.35),
+                        .init(color: .black.opacity(0.22), location: 0.72),
+                        .init(color: .clear, location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.above + Self.into)
+                    Color.clear
+                        .frame(height: max(geometry.safeAreaInsets.bottom - Self.into, 0))
+                }
+                .ignoresSafeArea()
+            }
         }
     }
 }

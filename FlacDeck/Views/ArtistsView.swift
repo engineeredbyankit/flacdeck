@@ -77,6 +77,7 @@ struct ArtistList: View {
                         }
                     }
                     .clearScrollBackground()
+                    .fadesAtTop()
                     .padding(.horizontal, 24)
                 case .gallery:
                     grid(artists) { GalleryArtistTile(artist: $0) }
@@ -97,10 +98,10 @@ struct ArtistList: View {
                 }
             }
             .pageEdges()
-            .padding(.top, 4)
             .padding(.bottom, 24)
         }
         .clearScrollBackground()
+        .fadesUnderHeader()
     }
 
     private func button<Content: View>(_ artist: Artist, @ViewBuilder label: (Artist) -> Content) -> some View {
@@ -167,43 +168,27 @@ struct ArtistDetailView: View {
         if let artist = library.artist(id: artistID) {
             let tracks = library.tracks(ids: artist.trackIDs)
             let albums = artist.albumIDs.compactMap { library.album(id: $0) }
-            let palette = Palette(scheme, glass: settings.isGlass)
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
                 BackButton(title: "Artists")
                     .pageEdges()
-                HStack(alignment: .center, spacing: 20) {
-                    ArtworkView(track: artist.coverTrackID.flatMap { library.track(id: $0) }, size: 96, cornerRadius: 48)
-                        .tileShadow(scheme)
-                    PageHeader(title: artist.name, subtitle: Self.counts(artist)) {
-                        PlayShuffleButtons(tracks: tracks, context: .artist(artist.id))
-                    }
-                }
-                .pageEdges()
-                if !albums.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Albums")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(palette.text)
-                            .pageEdges()
-                        ScrollView(.horizontal) {
-                            LazyHStack(alignment: .top, spacing: 18) {
-                                ForEach(albums) { album in
-                                    AlbumTile(album: album, open: openAlbum)
-                                        .frame(width: 132)
-                                }
+                SongList(tracks: tracks, context: .artist(artist.id), showsAlbum: true, selection: $selection) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .center, spacing: 20) {
+                            ArtworkView(track: artist.coverTrackID.flatMap { library.track(id: $0) }, size: 96, cornerRadius: 48)
+                                .tileShadow(scheme)
+                            PageHeader(title: artist.name, subtitle: Self.counts(artist)) {
+                                PlayShuffleButtons(tracks: tracks, context: .artist(artist.id))
                             }
-                            .pageEdges()
-                            .padding(.vertical, 4)
                         }
-                        .scrollIndicators(.hidden)
-                        .frame(height: 190)
+                        if !albums.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                SectionHeading("Albums")
+                                shelf(albums)
+                            }
+                        }
+                        SectionHeading("Songs")
                     }
                 }
-                Text("Songs")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(palette.text)
-                    .pageEdges()
-                SongList(tracks: tracks, context: .artist(artist.id), showsAlbum: true, selection: $selection)
             }
             .playerBarInset()
             .navigationTitle(artist.name)
@@ -212,6 +197,33 @@ struct ArtistDetailView: View {
             ContentUnavailableView("Artist not found", systemImage: "music.mic",
                                    description: Text("Their songs may have moved or changed their tags."))
         }
+    }
+
+    /// Their albums side by side. The row goes on to the list's edges, where the covers fade out.
+    private func shelf(_ albums: [Album]) -> some View {
+        let edge: CGFloat = 16
+        return ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 18) {
+                ForEach(albums) { album in
+                    AlbumTile(album: album, open: openAlbum)
+                        .frame(width: 132)
+                }
+            }
+            .padding(.horizontal, edge)
+            .padding(.vertical, 4)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: 190)
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: edge)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: edge)
+            }
+        }
+        .padding(.horizontal, -edge)
     }
 
     /// "12 songs, 3 albums"

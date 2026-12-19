@@ -30,10 +30,10 @@ struct PlaylistsView: View {
                         }
                     }
                     .pageEdges()
-                    .padding(.top, 4)
                     .padding(.bottom, 24)
                 }
                 .clearScrollBackground()
+                .fadesUnderHeader()
             }
         }
         .playerBarInset()

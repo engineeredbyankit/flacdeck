@@ -377,6 +377,27 @@ extension View {
         scrollContentBackground(.hidden)
     }
 
+    /// Rows fade out at the top of their list instead of being cut off under what's above it. A
+    /// List starts with that much free space, so nothing is faded before it's scrolled.
+    func fadesAtTop(_ height: CGFloat = 10) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height)
+                Color.black
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    /// The same for a ScrollView under a page's header: it gets the free space the fade needs, and
+    /// what's in it stays 4 points below the header's own space.
+    func fadesUnderHeader() -> some View {
+        safeAreaPadding(.top, 10)
+            .fadesAtTop()
+            .padding(.top, -6)
+    }
+
     /// The cover's color as a soft glow behind artwork (a plain shadow when it has none).
     func coverGlow(_ color: Color?, scheme: ColorScheme, radius: CGFloat = 45, y: CGFloat = 30) -> some View {
         let glow = color.map { $0.opacity(scheme == .dark ? 0.24 : 0.30) }
@@ -723,6 +744,24 @@ struct PageHeader<Trailing: View>: View {
                 .foregroundStyle(palette.secondaryText)
                 .lineLimit(1)
         }
+    }
+}
+
+/// A heading inside a page: "Albums", "Songs".
+struct SectionHeading: View {
+    let title: String
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(Palette(scheme, glass: settings.isGlass).text)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

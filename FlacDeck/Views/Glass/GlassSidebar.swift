@@ -118,7 +118,7 @@ struct GlassSidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     heading("Library")
-                        .padding(.top, 6)
+                        .padding(.top, 8)
                     ForEach(Self.sections, id: \.item) { section in
                         GlassSidebarRow(title: section.title, symbol: section.symbol, item: section.item,
                                         iconColor: iconColor, isFocused: listFocused, select: select)
@@ -158,7 +158,7 @@ struct GlassSidebar: View {
             .mask {
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 8)
+                        .frame(height: 12)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: Self.fade)

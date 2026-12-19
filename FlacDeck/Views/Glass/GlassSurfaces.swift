@@ -43,6 +43,11 @@ private struct GlassSurface: ViewModifier {
             content
                 .background(tint, in: .rect(cornerRadius: cornerRadius))
                 .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+                .background {
+                    if scheme == .light {
+                        OuterShadow(cornerRadius: cornerRadius)
+                    }
+                }
                 .overlay {
                     // On a bright window the glass's own edge is hard to see.
                     if scheme == .light {
@@ -85,6 +90,22 @@ private struct GlassSurface: ViewModifier {
     /// Liquid Glass.
     private static var drawsPlain: Bool { GlassDebug.shared.drawsPlain }
     #endif
+}
+
+/// A soft shadow around a piece of glass, with nothing behind the glass itself, where it would show
+/// through as grey.
+private struct OuterShadow: View {
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(.black)
+            .shadow(color: Color(hex: 0x14161A, opacity: 0.16), radius: 14, y: 6)
+            .overlay(shape.fill(.black).blendMode(.destinationOut))
+            .compositingGroup()
+            .allowsHitTesting(false)
+    }
 }
 
 #if DEBUG

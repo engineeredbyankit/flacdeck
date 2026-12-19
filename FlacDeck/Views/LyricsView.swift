@@ -154,10 +154,11 @@ struct LyricsLines: View {
                             .id(line.id)
                     }
                 }
-                .padding(.vertical, 24)
+                .padding(.vertical, 28)
             }
             .scrollIndicators(.hidden)
-            .modifier(FadedEdges(isOn: settings.isGlass))
+            // Studio fades them out itself, under the song's name and over its tiles.
+            .modifier(FadedEdges(isOn: settings.look != .studio))
             .onChange(of: current) { _, newValue in
                 guard let newValue else { return }
                 withAnimation(.smooth(duration: 0.45)) {
@@ -187,18 +188,22 @@ struct LyricsLines: View {
     }
 }
 
-/// Lines fade out at the top and bottom instead of being cut through.
+/// Lines fade out at the top and bottom instead of being cut through. They're gone a little before
+/// the edge, so there's never half a line there.
 private struct FadedEdges: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View {
+        let edge: Color = isOn ? .clear : .black
         content.mask {
             VStack(spacing: 0) {
-                LinearGradient(colors: [isOn ? .clear : .black, .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 26)
+                LinearGradient(stops: [.init(color: edge, location: 0), .init(color: edge, location: 0.3), .init(color: .black, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 30)
                 Color.black
-                LinearGradient(colors: [.black, isOn ? .clear : .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 26)
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: edge, location: 0.78), .init(color: edge, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 48)
             }
         }
     }

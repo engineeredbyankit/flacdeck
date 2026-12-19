@@ -61,6 +61,7 @@ struct FavoritesView: View {
                     }
                 }
                 .clearScrollBackground()
+                .fadesAtTop()
                 .contextMenu(forSelectionType: String.self) { chosen in
                     let chosenTracks = tracks.filter { chosen.contains($0.path) }
                     if !chosenTracks.isEmpty {

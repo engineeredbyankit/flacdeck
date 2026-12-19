@@ -115,60 +115,39 @@ struct FolderContentView: View {
         ScrollViewReader { proxy in
             List(selection: $selection) {
                 if !folder.children.isEmpty {
-                    Section {
-                        if settings.folderLayout == .grid {
-                            TileGrid {
-                                ForEach(folder.children) { child in
-                                    Button {
-                                        open(child)
-                                    } label: {
-                                        FolderTile(folder: child)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(!library.isAvailable(path: child.path + "/"))
-                                    .contextMenu {
-                                        folderMenu(child)
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 8)
-                            .selectionDisabled()
-                        } else {
+                    if settings.folderLayout == .grid {
+                        TileGrid {
                             ForEach(folder.children) { child in
-                                Button {
-                                    open(child)
-                                } label: {
-                                    FolderRow(folder: child)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!library.isAvailable(path: child.path + "/"))
-                                .contextMenu {
-                                    folderMenu(child)
-                                }
+                                button(child) { FolderTile(folder: child) }
                             }
                         }
-                    } header: {
-                        if !songs.isEmpty {
-                            Text("Folders")
+                        .padding(.bottom, 8)
+                        .selectionDisabled()
+                        .listRowSeparator(.hidden)
+                    } else {
+                        ForEach(folder.children) { child in
+                            button(child) { FolderRow(folder: child) }
                         }
                     }
                 }
                 if !songs.isEmpty {
-                    Section {
-                        ForEach(Array(songs.enumerated()), id: \.element.id) { index, track in
-                            SongRow(track: track, number: folder.isSingleAlbum ? (track.trackNumber ?? index + 1) : index + 1)
-                                .tag(track.id)
-                                .rowHighlight(track.id, in: $selection)
-                                .id(track.id)
-                        }
-                    } header: {
-                        if !folder.children.isEmpty {
-                            Text("Songs")
-                        }
+                    if !folder.children.isEmpty {
+                        SectionHeading("Songs")
+                            .padding(.top, 14)
+                            .padding(.bottom, 2)
+                            .selectionDisabled()
+                            .listRowSeparator(.hidden)
+                    }
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, track in
+                        SongRow(track: track, number: folder.isSingleAlbum ? (track.trackNumber ?? index + 1) : index + 1)
+                            .tag(track.id)
+                            .rowHighlight(track.id, in: $selection)
+                            .id(track.id)
                     }
                 }
             }
             .clearScrollBackground()
+            .fadesAtTop()
             // Lines the covers up with the page title.
             .padding(.horizontal, settings.look.page.listEdge ?? 20)
             .contextMenu(forSelectionType: Int64.self) { ids in
@@ -188,6 +167,20 @@ struct FolderContentView: View {
                     scrollToCurrent(proxy, in: songs)
                 }
             }
+        }
+    }
+
+    /// Opens a folder; right-click to play it.
+    private func button<Label: View>(_ child: FolderNode, @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            open(child)
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .disabled(!library.isAvailable(path: child.path + "/"))
+        .contextMenu {
+            folderMenu(child)
         }
     }
 

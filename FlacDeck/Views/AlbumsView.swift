@@ -77,10 +77,10 @@ struct AlbumGrid: View {
                         }
                     }
                     .pageEdges()
-                    .padding(.top, 4)
                     .padding(.bottom, 24)
                 }
                 .clearScrollBackground()
+                .fadesUnderHeader()
             }
         }
         .playerBarInset()
@@ -170,47 +170,12 @@ struct AlbumDetailView: View {
     var body: some View {
         if let album = library.album(id: albumID) {
             let tracks = library.tracks(ids: album.trackIDs)
-            let palette = Palette(scheme, glass: settings.isGlass)
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
                 BackButton(title: backTitle)
                     .pageEdges()
-                HStack(alignment: .bottom, spacing: 24) {
-                    ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: 168, cornerRadius: 12)
-                        .tileShadow(scheme)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(album.title)
-                            .font(.system(size: settings.look.page.titleSize, weight: .bold))
-                            .tracking(-0.4)
-                            .foregroundStyle(palette.text)
-                            .lineLimit(2)
-                        let artistID = Catalog.names(in: album.artist).first.map(Catalog.artistID)
-                        Button {
-                            if let artistID {
-                                ui.open(artist: artistID)
-                            }
-                        } label: {
-                            Text(album.artist)
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(.tint)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(artistID.flatMap { library.artist(id: $0) } == nil)
-                        .help("Go to the artist")
-                        Text(details(album, count: tracks.count))
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.secondaryText)
-                        HStack(spacing: 10) {
-                            if let format = album.format {
-                                FormatChip(text: format)
-                            }
-                            PlayShuffleButtons(tracks: tracks, context: .album(album.id))
-                        }
-                        .padding(.top, 8)
-                    }
-                    Spacer(minLength: 0)
+                SongList(tracks: tracks, context: .album(album.id), numbered: true, selection: $selection) {
+                    header(album, tracks: tracks)
                 }
-                .pageEdges()
-                SongList(tracks: tracks, context: .album(album.id), numbered: true, selection: $selection)
             }
             .playerBarInset()
             .navigationTitle(album.title)
@@ -219,6 +184,47 @@ struct AlbumDetailView: View {
             ContentUnavailableView("Album not found", systemImage: "square.stack",
                                    description: Text("Its songs may have moved or changed their tags."))
         }
+    }
+
+    /// The cover, the names and the buttons.
+    private func header(_ album: Album, tracks: [Track]) -> some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        return HStack(alignment: .bottom, spacing: 24) {
+            ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: 168, cornerRadius: 12)
+                .tileShadow(scheme)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(album.title)
+                    .font(.system(size: settings.look.page.titleSize, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(2)
+                let artistID = Catalog.names(in: album.artist).first.map(Catalog.artistID)
+                Button {
+                    if let artistID {
+                        ui.open(artist: artistID)
+                    }
+                } label: {
+                    Text(album.artist)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.tint)
+                }
+                .buttonStyle(.plain)
+                .disabled(artistID.flatMap { library.artist(id: $0) } == nil)
+                .help("Go to the artist")
+                Text(details(album, count: tracks.count))
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.secondaryText)
+                HStack(spacing: 10) {
+                    if let format = album.format {
+                        FormatChip(text: format)
+                    }
+                    PlayShuffleButtons(tracks: tracks, context: .album(album.id))
+                }
+                .padding(.top, 8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.bottom, 14)
     }
 
     private func details(_ album: Album, count: Int) -> String {
@@ -232,18 +238,23 @@ struct AlbumDetailView: View {
     }
 }
 
-/// Songs in a list: double-click plays the list from that song; right-click for more.
-struct SongList: View {
+/// Songs in a list under the page's header, which scrolls with them, so a small window has room for
+/// the songs too. Double-click plays the list from that song; right-click for more.
+struct SongList<Header: View>: View {
     let tracks: [Track]
     let context: PlayContext
     var numbered = false
     var showsAlbum = false
     @Binding var selection: Set<Int64>
+    @ViewBuilder var header: () -> Header
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
         List(selection: $selection) {
+            header()
+                .selectionDisabled()
+                .listRowSeparator(.hidden)
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                 SongRow(track: track, number: numbered ? (track.trackNumber ?? index + 1) : nil, showsAlbum: showsAlbum)
                     .tag(track.id)
@@ -251,6 +262,7 @@ struct SongList: View {
             }
         }
         .clearScrollBackground()
+        .fadesAtTop()
         .padding(.horizontal, settings.look.page.listEdge ?? 12)
         .contextMenu(forSelectionType: Int64.self) { ids in
             Button(ids.count > 1 ? "Play \(ids.count) Songs" : "Play") {
