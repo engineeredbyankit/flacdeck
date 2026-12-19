@@ -95,13 +95,30 @@ struct FlacDeckAppMacOS14: App {
 /// code bring that window back instead of opening a second one.
 enum MainWindow {
     private static let windows = NSHashTable<NSWindow>.weakObjects()
+    private static let resizeGuards = NSMapTable<NSWindow, NSKeyValueObservation>.weakToStrongObjects()
     /// SwiftUI only gives `openWindow` to views and menus; the menus leave it here.
     private static var openWindow: OpenWindowAction?
 
     static func register(_ window: NSWindow) {
         if !windows.contains(window) {
             windows.add(window)
+            settleBeforeResizes(window)
         }
+    }
+
+    /// Draws what's still waiting right before the window gets another size. When an animated change
+    /// and a new size come in the same update, SwiftUI puts the old size back and then adds the
+    /// difference again and again until AppKit stops the app. That's a fault in macOS (seen in 27.2,
+    /// in any window with a list or a toolbar), and tiling the window just as the next song started
+    /// was enough to hit it.
+    private static func settleBeforeResizes(_ window: NSWindow) {
+        let observation = window.observe(\.frame, options: .prior) { window, change in
+            guard change.isPrior else { return }
+            MainActor.assumeIsolated {
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
+        }
+        resizeGuards.setObject(observation, forKey: window)
     }
 
     static func remember(_ action: OpenWindowAction) {

@@ -20,8 +20,9 @@ struct GlassNowPlaying: View {
             let column = isLow ? max(310, min(width * 0.40, 400)) : max(side, 290)
             // Without lyrics there's nothing to make room for.
             let isMinimized = settings.showLyrics && settings.lyricsHaveRoom
-            let threeColumns = width > 1180 && settings.showLyrics && !isMinimized
-            HStack(alignment: .top, spacing: width < 840 ? 32 : 44) {
+            let isWide = width > 1180 && settings.showLyrics
+            let threeColumns = isWide && !isMinimized
+            NowPlayingPlaces(column: column, gap: width < 840 ? 32 : 44, upNextWidth: threeColumns ? min(width * 0.28, 440) : nil) {
                 // It scrolls only when a long note or title needs more room than there is.
                 ScrollView {
                     GlassNowPlayingMain(track: track, coverSide: side, isLow: isLow, songHeight: $songHeight)
@@ -32,28 +33,19 @@ struct GlassNowPlaying: View {
                 .scrollBounceBehavior(.basedOnSize)
                 // The cover's glow reaches past the column.
                 .scrollClipDisabled()
-                .frame(width: column)
-                // The lyrics stay the same view wherever Up Next is, so they keep their place.
                 VStack(alignment: .leading, spacing: threeColumns ? 14 : 18) {
                     if settings.showLyrics {
                         lyrics
                     }
                     // Takes its room from the lyrics, so the controls stay where they are.
                     GlassNotice()
-                    if !threeColumns {
-                        GlassUpNext(maxHeight: settings.showLyrics ? max(250, min(height * 0.56, 480)) : height - 28, isMinimized: isMinimized)
-                            .transition(LyricsRoom.barFade)
-                    }
-                    if !settings.showLyrics {
-                        Spacer(minLength: 0)
-                    }
                 }
-                .padding(.bottom, 24)
-                if threeColumns {
-                    GlassUpNext(maxHeight: height - 28, isMinimized: false)
-                        .frame(width: min(width * 0.28, 440))
-                        .transition(LyricsRoom.openFade)
-                }
+                // In a wide window the card and the slim bar are in different places: one fades out
+                // and the other in.
+                let isBarInWideWindow = isWide && isMinimized
+                GlassUpNext(maxHeight: threeColumns || !settings.showLyrics ? height - 28 : max(250, min(height * 0.56, 480)), isMinimized: isMinimized)
+                    .id(isBarInWideWindow)
+                    .transition(isBarInWideWindow ? LyricsRoom.barFade : LyricsRoom.openFade)
             }
             .pageEdges()
             .padding(.top, settings.look.page.top)
@@ -65,6 +57,43 @@ struct GlassNowPlaying: View {
         LyricsPanel(track: track)
             .environment(\.lyricSize, 26)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The places of the cover with its controls, the lyrics and Up Next: side by side, or Up Next under
+/// the lyrics. They're the same views in both. While the window is being resized macOS asks a list
+/// that goes away for its rows once more, and SwiftUI can stop the app then.
+private struct NowPlayingPlaces: Layout {
+    let column: CGFloat
+    let gap: CGFloat
+    /// None puts Up Next under the lyrics.
+    let upNextWidth: CGFloat?
+    private let spaceUnder: CGFloat = 24
+    private let spaceBetween: CGFloat = 18
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let main = subviews[0], lyrics = subviews[1], upNext = subviews[2]
+        let start = CGPoint(x: bounds.minX + column + gap, y: bounds.minY)
+        let height = bounds.height - spaceUnder
+        main.place(at: bounds.origin, proposal: ProposedViewSize(width: column, height: bounds.height))
+        if let upNextWidth {
+            let width = bounds.maxX - upNextWidth - gap - start.x
+            lyrics.place(at: start, proposal: ProposedViewSize(width: width, height: height))
+            upNext.place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing, proposal: ProposedViewSize(width: upNextWidth, height: bounds.height))
+        } else {
+            let width = bounds.maxX - start.x
+            let upNextHeight = upNext.sizeThatFits(ProposedViewSize(width: width, height: height)).height
+            let room = ProposedViewSize(width: width, height: max(height - upNextHeight - spaceBetween, 0))
+            // With no lyrics (and no notice) it's empty, and Up Next is at the top.
+            let lyricsHeight = lyrics.sizeThatFits(room).height
+            lyrics.place(at: start, proposal: room)
+            upNext.place(at: CGPoint(x: start.x, y: start.y + (lyricsHeight > 0 ? lyricsHeight + spaceBetween : 0)),
+                         proposal: ProposedViewSize(width: width, height: height))
+        }
     }
 }
 
