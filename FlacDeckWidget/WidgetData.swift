@@ -143,7 +143,8 @@ enum SharedState {
             isHiRes: payload.isHiRes ?? false,
             accent: payload.coverAccent == true ? songColor(payload.accentDark, payload.accentLight) : nil,
             glow: songColor(payload.glowDark, payload.glowLight),
-            upNext: (payload.upNext ?? []).map {
+            // Versions before 1.4 wrote five.
+            upNext: (payload.upNext ?? []).prefix(3).map {
                 UpNextSong(title: $0.title, artist: $0.artist, duration: $0.duration ?? 0, cover: $0.cover.flatMap { image($0, in: folder) })
             },
             position: payload.position ?? 0,
