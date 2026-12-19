@@ -239,6 +239,11 @@ struct FolderTile: View {
                 FolderCover(folder: folder, side: geometry.size.width, cornerRadius: settings.look.page.coverRadius)
             }
             .aspectRatio(1, contentMode: .fit)
+            .overlay(alignment: .bottomLeading) {
+                if settings.look == .gallery {
+                    GalleryFolderBadge()
+                }
+            }
             .tileShadow(scheme)
             VStack(alignment: .leading, spacing: 1) {
                 Text(folder.name)

@@ -651,6 +651,8 @@ struct PlayingFormatChip: View {
 /// "‹ Artists" at the top left of a page opened from a list or a folder: back one step.
 struct BackButton: View {
     let title: String
+    /// Where the page isn't in a navigation stack: what going back does.
+    var action: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
@@ -658,7 +660,11 @@ struct BackButton: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         Button {
-            dismiss()
+            if let action {
+                action()
+            } else {
+                dismiss()
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
@@ -690,22 +696,33 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         HStack(alignment: .bottom, spacing: 24) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: settings.look.page.titleSize, weight: .bold))
-                    .tracking(-0.4)
-                    .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.secondaryText)
-                        .lineLimit(1)
+            if settings.look == .gallery {
+                // The count next to the title where there's room, under it where there isn't.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) { titles(palette) }
+                    VStack(alignment: .leading, spacing: 2) { titles(palette) }
                 }
+            } else {
+                VStack(alignment: .leading, spacing: 4) { titles(palette) }
             }
             Spacer(minLength: 0)
             trailing()
         }
         .foregroundStyle(palette.text)
+    }
+
+    @ViewBuilder
+    private func titles(_ palette: Palette) -> some View {
+        Text(title)
+            .font(.system(size: settings.look.page.titleSize, weight: .bold))
+            .tracking(settings.look.page.titleTracking)
+            .lineLimit(1)
+        if !subtitle.isEmpty {
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(1)
+        }
     }
 }
 
@@ -850,14 +867,29 @@ struct PlayShuffleButtons: View {
             } label: {
                 Label("Play", systemImage: "play.fill")
             }
+            .modifier(PageButtonLook(primary: true))
             Button {
                 player.shufflePlay(tracks, context: context)
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
             }
+            .modifier(PageButtonLook())
         }
-        .buttonStyle(CapsuleButtonStyle())
         .disabled(tracks.isEmpty)
+    }
+}
+
+/// The buttons at the top of a page: the outlined capsule, or Gallery's filled ones.
+struct PageButtonLook: ViewModifier {
+    var primary = false
+    @Environment(AppSettings.self) private var settings
+
+    func body(content: Content) -> some View {
+        if settings.look == .gallery {
+            content.buttonStyle(GalleryPillStyle(primary: primary))
+        } else {
+            content.buttonStyle(CapsuleButtonStyle())
+        }
     }
 }
 

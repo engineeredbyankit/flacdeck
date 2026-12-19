@@ -31,6 +31,8 @@ struct QualityLine: View {
     let track: Track
     /// How many lines a long note may take; nil for as many as it needs.
     var lines: Int? = 2
+    /// Off where the format chip is already next to it.
+    var showsChip = true
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
@@ -38,7 +40,9 @@ struct QualityLine: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         HStack(spacing: 9) {
-            PlayingFormatChip(track: track)
+            if showsChip {
+                PlayingFormatChip(track: track)
+            }
             Text(Self.note(for: track, player: player))
                 .font(.system(size: 12))
                 .foregroundStyle(player.rateNote == nil || player.switchingToRate != nil

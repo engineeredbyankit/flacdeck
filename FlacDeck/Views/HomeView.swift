@@ -166,6 +166,8 @@ enum Place: Identifiable {
 
 struct PlaceTile: View {
     let place: Place
+    /// Gallery's big tile: this size, with the name on the cover.
+    var banner: CGSize?
     @Environment(LibraryModel.self) private var library
     @Environment(PlaylistModel.self) private var playlists
     @Environment(FavoritesModel.self) private var favorites
@@ -179,29 +181,35 @@ struct PlaceTile: View {
         Button {
             open()
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                GeometryReader { geometry in
-                    cover(side: geometry.size.width)
+            if let banner {
+                GalleryBanner(title: title, kind: kind, size: banner) {
+                    cover(side: max(banner.width, banner.height))
                 }
-                .aspectRatio(1, contentMode: .fit)
-                .overlay(alignment: .topTrailing) {
-                    if case .playlist(let playlist) = place {
-                        PlayingBadge(context: .playlist(playlist.id))
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    GeometryReader { geometry in
+                        cover(side: geometry.size.width)
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        if case .playlist(let playlist) = place {
+                            PlayingBadge(context: .playlist(playlist.id))
+                        }
+                    }
+                    .tileShadow(scheme)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(kind)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(1)
                     }
                 }
-                .tileShadow(scheme)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.text)
-                        .lineLimit(1)
-                    Text(kind)
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.secondaryText)
-                        .lineLimit(1)
-                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {

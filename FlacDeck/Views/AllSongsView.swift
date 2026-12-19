@@ -118,7 +118,7 @@ struct SearchResultsView: View {
                     }
                 }
                 .clearScrollBackground()
-                .padding(.horizontal, settings.isGlass ? 24 : 12)
+                .padding(.horizontal, settings.look.page.listEdge ?? 12)
                 .contextMenu(forSelectionType: Int64.self) { ids in
                     Button(ids.count > 1 ? "Play \(ids.count) Songs" : "Play") {
                         play(ids, in: results)

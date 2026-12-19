@@ -54,6 +54,7 @@ struct PlaylistView: View {
                 .onDeleteCommand {
                     remove(selection, rows: rows)
                 }
+                .modifier(PlaylistsBackButton())
                 .fadesUnderToolbar()
                 .playerBarInset()
                 .navigationTitle(playlist.name)
@@ -75,7 +76,7 @@ struct PlaylistView: View {
         }
         .confirmationDialog("Delete this playlist?", isPresented: $confirmingDelete) {
             Button("Delete Playlist", role: .destructive) {
-                ui.sidebar = .home
+                ui.sidebar = settings.isGlass ? .home : .playlists
                 playlists.delete(playlistID)
             }
         } message: {
@@ -104,7 +105,7 @@ struct PlaylistView: View {
                     } label: {
                         Label("Add Songs", systemImage: "plus")
                     }
-                    .buttonStyle(CapsuleButtonStyle())
+                    .modifier(PageButtonLook())
                     Menu {
                         Button("Export…") {
                             app.exportPlaylist(playlistID)
@@ -122,7 +123,7 @@ struct PlaylistView: View {
                             .frame(width: 30, height: 30)
                     }
                     .menuStyle(.button)
-                    .buttonStyle(CapsuleButtonStyle())
+                    .modifier(PageButtonLook())
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Export, rename or delete this playlist")
@@ -173,6 +174,27 @@ struct PlaylistView: View {
         let fullSource = IndexSet(source.compactMap { rows.indices.contains($0) ? rows[$0].index : nil })
         let fullDestination = destination < rows.count ? rows[destination].index : count
         playlists.move(from: fullSource, to: fullDestination, in: playlistID)
+    }
+}
+
+/// "‹ Playlists" above an open playlist, in the looks where playlists open from the Playlists
+/// page. Liquid Glass has them all in its sidebar.
+private struct PlaylistsBackButton: ViewModifier {
+    @Environment(UIState.self) private var ui
+    @Environment(AppSettings.self) private var settings
+
+    func body(content: Content) -> some View {
+        if settings.isGlass {
+            content
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                BackButton(title: "Playlists") {
+                    ui.sidebar = .playlists
+                }
+                .pageEdges()
+                content
+            }
+        }
     }
 }
 

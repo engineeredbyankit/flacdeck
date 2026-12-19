@@ -221,7 +221,7 @@ private struct AppearanceSettings: View {
                     }
                 }
             }
-            SettingRow(title: "Accent", help: "Silver matches the FlacDeck icon. From the cover takes the playing song’s colors.") {
+            SettingRow(title: "Accent", help: "Silver stays the same. From the cover takes the playing song’s colors.") {
                 SegmentedChoice(selection: $settings.accent, options: AccentStyle.allCases.map {
                     ChoiceOption(value: $0, title: $0.title)
                 }, metal: true)

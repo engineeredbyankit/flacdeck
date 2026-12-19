@@ -1,65 +1,70 @@
 import SwiftUI
 
-/// Now Playing in the Gallery look: big cover, controls and quality on the left; lyrics and Up
-/// Next on the right.
+/// Now Playing in the Gallery look: the large cover with the song and what the output does
+/// under it, and large lyrics. The controls and Up Next stay in the panel on the left.
 struct GalleryNowPlaying: View {
     let track: Track
+    @Environment(UIState.self) private var ui
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
         GeometryReader { geometry in
-            let wide = geometry.size.width > 760
-            let byHeight = geometry.size.height - 330
-            let byWidth = wide ? geometry.size.width * 0.36 : geometry.size.width - 96
-            let side = max(200, min(byHeight, byWidth, 440))
-            HStack(alignment: .top, spacing: 52) {
-                GalleryNowPlayingMain(track: track, coverSide: side)
-                    .frame(width: side)
-                if wide {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if settings.showLyrics {
-                            LyricsPanel(track: track)
-                                .frame(maxHeight: .infinity)
+            let width = geometry.size.width - 2 * PageStyle.gallery.side
+            let height = geometry.size.height - 62
+            let gap: CGFloat = width > 760 ? 44 : 28
+            VStack(alignment: .leading, spacing: 16) {
+                BackButton(title: "Library") {
+                    ui.showNowPlaying = false
+                }
+                if settings.showLyrics {
+                    // Room under the cover for the song's lines.
+                    let side = max(220, min(height - 190, width * 0.5, 620))
+                    HStack(alignment: .top, spacing: gap) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            LargeArtwork(track: track, side: side)
+                            GallerySongDetails(track: track, titleSize: min(max(side * 0.085, 26), 44))
                         }
-                        UpNextList(fillsHeight: !settings.showLyrics)
-                            .frame(maxHeight: settings.showLyrics ? nil : .infinity, alignment: .top)
+                        .frame(width: side, alignment: .leading)
+                        LyricsPanel(track: track)
+                            .environment(\.lyricSize, min(max((width - side) * 0.07, 24), 38))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    let side = max(240, min(height - 30, width * 0.56, 820))
+                    HStack(alignment: .center, spacing: gap) {
+                        LargeArtwork(track: track, side: side)
+                        GallerySongDetails(track: track, titleSize: min(max((width - side) * 0.14, 32), 60))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
-            .padding(.leading, 48)
-            .padding(.trailing, 40)
-            .padding(.top, 6)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, PageStyle.gallery.side)
+            .padding(.top, PageStyle.gallery.top)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
     }
 }
 
-struct GalleryNowPlayingMain: View {
+/// The title, artist, album and what the output does with the song.
+private struct GallerySongDetails: View {
     let track: Track
-    let coverSide: CGFloat
-    @Environment(PlayerController.self) private var player
+    let titleSize: CGFloat
     @Environment(LibraryModel.self) private var library
     @Environment(UIState.self) private var ui
-    @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
-    @State private var scrubTime: Double?
 
     var body: some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
-        VStack(alignment: .leading, spacing: 0) {
-            LargeArtwork(track: track, side: coverSide)
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(track.title)
-                    .font(.system(size: 26, weight: .bold))
-                    .tracking(-0.4)
-                    .foregroundStyle(palette.text)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-                HeartButton(track: track, size: 19)
-            }
-            .padding(.top, 24)
+        let palette = Palette(scheme)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(track.title)
+                .font(.system(size: titleSize, weight: .heavy))
+                .tracking(-titleSize * 0.025)
+                .foregroundStyle(palette.text)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .help(track.title)
             Button {
                 if let name = Catalog.artistNames(of: track).first {
                     ui.open(artist: Catalog.artistID(name))
@@ -68,11 +73,10 @@ struct GalleryNowPlayingMain: View {
                 Text(track.displayArtist)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.tint)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
-            .buttonStyle(.plain)
             .help("Go to the artist")
-            .padding(.top, 2)
             Button {
                 if let album = library.album(of: track) {
                     ui.open(album: album.id)
@@ -81,34 +85,15 @@ struct GalleryNowPlayingMain: View {
                 Text(albumLine)
                     .font(.system(size: 13))
                     .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
-            .buttonStyle(.plain)
             .disabled(library.album(of: track) == nil)
             .help("Go to the album")
-            QualityLine(track: track)
-                .padding(.top, 14)
-            SongProgressBar(height: 4, knob: 14) { time in
-                scrubTime = time
-            }
-            .padding(.top, 18)
-            HStack {
-                Text(Format.time(scrubTime ?? player.position))
-                Spacer()
-                Text("-" + Format.time(max(player.duration - (scrubTime ?? player.position), 0)))
-            }
-            .font(.system(size: 11))
-            .monospacedDigit()
-            .foregroundStyle(palette.secondaryText)
-            .padding(.top, 2)
-            controls(palette)
-                .padding(.top, 10)
-            HStack(spacing: 10) {
-                VolumeBar(knob: 12, wide: true)
-                OutputMenu(size: 14)
-            }
-            .padding(.top, 12)
+            QualityLine(track: track, lines: nil)
+                .padding(.top, 8)
         }
+        .buttonStyle(GalleryTextButtonStyle())
     }
 
     private var albumLine: String {
@@ -116,60 +101,5 @@ struct GalleryNowPlayingMain: View {
             return "\(track.displayAlbum), \(year)"
         }
         return track.displayAlbum
-    }
-
-    private func controls(_ palette: Palette) -> some View {
-        HStack {
-            Button {
-                player.toggleShuffle()
-            } label: {
-                Image(systemName: "shuffle")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(player.shuffle ? palette.on : palette.secondaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .help(player.shuffle ? "Shuffle is on" : "Shuffle is off")
-            .accessibilityLabel(player.shuffle ? "Shuffle on" : "Shuffle off")
-            Spacer(minLength: 0)
-            Button {
-                player.previous()
-            } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(palette.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .help("Previous")
-            .accessibilityLabel("Previous")
-            Spacer(minLength: 0)
-            PlayPauseButton(diameter: 66)
-            Spacer(minLength: 0)
-            Button {
-                player.next()
-            } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(palette.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .help("Next")
-            .accessibilityLabel("Next")
-            Spacer(minLength: 0)
-            Button {
-                player.cycleRepeat()
-            } label: {
-                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(player.repeatMode == .off ? palette.secondaryText : palette.on)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .help("Repeat: \(player.repeatMode.title)")
-            .accessibilityLabel("Repeat \(player.repeatMode.title)")
-        }
-        .buttonStyle(.plain)
     }
 }

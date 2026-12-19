@@ -15,7 +15,7 @@ struct PlaylistsView: View {
                 } label: {
                     Label("New Playlist", systemImage: "plus")
                 }
-                .buttonStyle(CapsuleButtonStyle())
+                .modifier(PageButtonLook())
             }
             .pageEdges()
             if all.isEmpty {

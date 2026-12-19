@@ -53,12 +53,14 @@ nonisolated struct PageStyle: Sendable {
     /// The free space beside song lists that lines them up with the title: a list adds 16 of its
     /// own. Nil keeps each page's own.
     var listEdge: CGFloat?
+    var titleTracking: CGFloat = -0.4
 
     static let glass = PageStyle(titleSize: 28, side: 40, top: 4, coverRadius: 10,
                                  tileMinimum: 140, tileMaximum: 200, tileSpacing: 20, rowSpacing: 24,
                                  listEdge: 24)
-    static let gallery = PageStyle(titleSize: 36, side: 32, top: 4, coverRadius: 12,
-                                   tileMinimum: 150, tileMaximum: 220, tileSpacing: 20, rowSpacing: 24)
+    static let gallery = PageStyle(titleSize: 40, side: 32, top: 16, coverRadius: 12,
+                                   tileMinimum: 150, tileMaximum: 240, tileSpacing: 16, rowSpacing: 22,
+                                   listEdge: 16, titleTracking: -1.2)
     static let studio = PageStyle(titleSize: 28, side: 28, top: 4, coverRadius: 10,
                                   tileMinimum: 130, tileMaximum: 190, tileSpacing: 18, rowSpacing: 22,
                                   listEdge: 12)

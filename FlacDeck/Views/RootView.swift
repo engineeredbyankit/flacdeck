@@ -131,12 +131,16 @@ struct RootView: View {
 
     /// The window's frame for the look that's on: where the sections, the search field and the
     /// player are. The pages inside come from PageContent.
-    @ViewBuilder
     private var shell: some View {
-        switch settings.look {
-        case .glass: GlassShell(hostWindow: hostWindow)
-        case .gallery: GalleryShell()
-        case .studio: StudioShell()
+        Group {
+            switch settings.look {
+            case .glass: GlassShell(hostWindow: hostWindow)
+            case .gallery: GalleryShell()
+            case .studio: StudioShell()
+            }
+        }
+        .onChange(of: settings.look) {
+            hostWindow.keepSize()
         }
     }
 
@@ -199,6 +203,8 @@ struct ChooseFolderView: View {
         ZStack {
             Rectangle()
                 .fill(palette.windowTop.opacity(0.94))
+                // Up to the window's top edge, where Gallery has its tabs.
+                .ignoresSafeArea()
             VStack(spacing: 14) {
                 BrandLogo(size: 72)
                     .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
@@ -230,5 +236,33 @@ struct ChooseFolderView: View {
 /// The window a view is in, kept without making SwiftUI update the view when it's set.
 final class HostWindow {
     weak var window: NSWindow?
+    private var resizes: NSObjectProtocol?
+
+    /// Call when another look is picked. While the new look's views go into the window, macOS can
+    /// shrink it to a strip (seen when a song plays). This puts its size back.
+    func keepSize() {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let frame = window.frame
+        stopKeeping()
+        resizes = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let window = self?.window, window.frame.height < frame.height, !window.inLiveResize else { return }
+                // Not in the middle of the layout that made it small.
+                DispatchQueue.main.async {
+                    window.setFrame(frame, display: true)
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.stopKeeping()
+        }
+    }
+
+    private func stopKeeping() {
+        if let resizes {
+            NotificationCenter.default.removeObserver(resizes)
+        }
+        resizes = nil
+    }
 }
 
