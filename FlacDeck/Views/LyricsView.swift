@@ -91,6 +91,8 @@ struct LyricsPanel: View {
                         .padding(.top, 8)
                 } else {
                     LyricsLines(lyrics: lyrics)
+                        // Every song starts at its first line, not where the last one was scrolled to.
+                        .id(track.path)
                 }
             case .missing:
                 VStack(alignment: .leading, spacing: 10) {
