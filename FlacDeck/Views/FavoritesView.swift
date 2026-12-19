@@ -57,6 +57,7 @@ struct FavoritesView: View {
                     ForEach(Array(tracks.enumerated()), id: \.element.path) { index, track in
                         SongRow(track: track, number: index + 1, showsAlbum: true)
                             .tag(track.path)
+                            .rowHighlight(track.path, in: $selection)
                     }
                 }
                 .clearScrollBackground()

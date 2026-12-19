@@ -10,7 +10,6 @@ struct SongTableView: NSViewRepresentable {
     let version: Int
     let currentPath: String?
     let isPlaying: Bool
-    let accent: NSColor
     let look: SongTableLook
     let revealRequest: Int
     /// Show the playing song as soon as the table opens (Show Playing Song switched to it).
@@ -49,6 +48,7 @@ struct SongTableView: NSViewRepresentable {
         ]
         for spec in columns {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(spec.id))
+            column.headerCell = SongHeaderCell(textCell: spec.title)
             column.title = spec.title
             column.width = spec.width
             column.minWidth = spec.min
@@ -64,6 +64,7 @@ struct SongTableView: NSViewRepresentable {
             }
             table.addTableColumn(column)
         }
+        table.headerView = SongHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 28))
         table.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
         table.dataSource = coordinator
         table.delegate = coordinator
@@ -91,7 +92,7 @@ struct SongTableView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onPlay = onPlay
         coordinator.makeMenu = makeMenu
-        coordinator.setLook(look, accent: accent)
+        coordinator.setLook(look)
         if coordinator.dropsFolderWhenNarrow != dropsFolderWhenNarrow {
             coordinator.dropsFolderWhenNarrow = dropsFolderWhenNarrow
             coordinator.fitColumns()
@@ -144,7 +145,6 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     var makeMenu: ([Track]) -> [NSMenuItem] = { _ in [] }
     private var currentPath: String?
     private var isPlaying = false
-    private var accent: NSColor = .controlAccentColor
     private(set) var look = SongTableLook(dark: true, glass: false)
     private var scrollObserver: NSObjectProtocol?
 
@@ -204,6 +204,7 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         setTracks(rows)
+        tableView.headerView?.needsDisplay = true
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -214,7 +215,7 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         switch identifier.rawValue {
         case "cover":
             let cell = (tableView.makeView(withIdentifier: identifier, owner: nil) as? CoverCell) ?? CoverCell(identifier: identifier)
-            cell.show(track, isCurrent: isCurrent, isPlaying: isPlaying, accent: accent)
+            cell.show(track, isCurrent: isCurrent, isPlaying: isPlaying)
             return cell
         case "format":
             let cell = (tableView.makeView(withIdentifier: identifier, owner: nil) as? ChipCell) ?? ChipCell(identifier: identifier)
@@ -242,7 +243,6 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         let view = (tableView.makeView(withIdentifier: SongRowView.identifier, owner: nil) as? SongRowView) ?? SongRowView()
         view.identifier = SongRowView.identifier
         view.look = look
-        view.isCurrentSong = rows.indices.contains(row) && rows[row].path == currentPath
         return view
     }
 
@@ -288,31 +288,16 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
 
     // MARK: Playing song
 
-    func setLook(_ newLook: SongTableLook, accent color: NSColor) {
-        if newLook != look {
-            look = newLook
-            styleHeaders()
-            table?.reloadData()
-        }
-        if color != accent {
-            accent = color
-            reloadRows(for: currentPath)
-        }
+    func setLook(_ newLook: SongTableLook) {
+        guard newLook != look else { return }
+        look = newLook
+        styleHeaders()
+        table?.reloadData()
     }
 
-    /// Small grey column titles.
+    /// The column titles in this look's colors.
     func styleHeaders() {
-        guard let table else { return }
-        for column in table.tableColumns {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = column.identifier.rawValue == "time" ? .right : .left
-            column.headerCell.attributedStringValue = NSAttributedString(string: column.title, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-                .foregroundColor: look.secondaryText,
-                .paragraphStyle: paragraph,
-            ])
-        }
-        table.headerView?.needsDisplay = true
+        (table?.headerView as? SongHeaderView)?.look = look
     }
 
     func setPlaying(path: String?, playing: Bool) {
@@ -329,9 +314,6 @@ final class SongTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     private func reloadRows(for path: String?) {
         guard let path, let table, let row = rows.firstIndex(where: { $0.path == path }) else { return }
         table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet([0, 1]))
-        if let rowView = table.rowView(atRow: row, makeIfNecessary: false) as? SongRowView {
-            rowView.isCurrentSong = path == currentPath
-        }
     }
 
     func revealCurrent() {
@@ -491,19 +473,16 @@ struct SongTableLook: Equatable {
     var text: NSColor { NSColor(palette.text) }
     var secondaryText: NSColor { NSColor(palette.secondaryText) }
     var chipBorder: NSColor { NSColor(palette.chipBorder) }
-    var playingRow: NSColor { NSColor(palette.selection) }
-    var selectedRow: NSColor { dark ? NSColor.white.withAlphaComponent(glass ? 0.22 : 0.16) : NSColor.black.withAlphaComponent(0.11) }
+    var line: NSColor { NSColor(palette.line) }
+    var selectedRow: NSColor { NSColor(palette.selectedRow) }
 }
 
-/// Rounded highlights: a soft one for the playing song, a stronger one for the selection.
-/// Text keeps its colors when selected.
+/// The selected songs' highlight, the same as in every other list (RowHighlight). Text keeps its
+/// colors when selected.
 final class SongRowView: NSTableRowView {
     static let identifier = NSUserInterfaceItemIdentifier("songRow")
     var look = SongTableLook(dark: true, glass: false) {
         didSet { if look != oldValue { needsDisplay = true } }
-    }
-    var isCurrentSong = false {
-        didSet { if isCurrentSong != oldValue { needsDisplay = true } }
     }
 
     override var isEmphasized: Bool {
@@ -511,19 +490,84 @@ final class SongRowView: NSTableRowView {
         set {}
     }
 
-    override func drawBackground(in dirtyRect: NSRect) {
-        guard isCurrentSong, !isSelected else { return }
-        look.playingRow.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 8, yRadius: 8).fill()
+    override func drawSelection(in dirtyRect: NSRect) {
+        let songs = (superview as? NSTableView)?.songsSpan ?? bounds.insetBy(dx: 16, dy: 0).horizontal
+        let box = NSRect(x: songs.lowerBound - RowShape.side, y: bounds.minY, width: songs.upperBound - songs.lowerBound + RowShape.side * 2, height: bounds.height)
+        look.selectedRow.setFill()
+        NSBezierPath(roundedRect: box.insetBy(dx: 0, dy: RowShape.gap), xRadius: RowShape.radius, yRadius: RowShape.radius).fill()
+    }
+}
+
+private extension NSRect {
+    var horizontal: ClosedRange<CGFloat> { minX...maxX }
+}
+
+private extension NSTableView {
+    /// Where a column's cells start and end: without the space between columns, which the header's
+    /// own boxes include.
+    func cellSpan(ofColumn index: Int) -> ClosedRange<CGFloat> {
+        let frame = numberOfRows > 0 ? frameOfCell(atColumn: index, row: 0) : rect(ofColumn: index).insetBy(dx: intercellSpacing.width / 2, dy: 0)
+        return frame.minX...max(frame.maxX, frame.minX)
     }
 
-    override func drawSelection(in dirtyRect: NSRect) {
-        look.selectedRow.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 8, yRadius: 8).fill()
+    /// From the covers' left edge to the times' right edge, where the page's title and buttons
+    /// start and end too.
+    var songsSpan: ClosedRange<CGFloat>? {
+        guard let first = tableColumns.firstIndex(where: { !$0.isHidden }), let last = tableColumns.lastIndex(where: { !$0.isHidden }) else { return nil }
+        let left = cellSpan(ofColumn: first).lowerBound, right = cellSpan(ofColumn: last).upperBound - TextCell.textInset
+        return right > left ? left...right : nil
+    }
+}
+
+/// Small grey titles over one hairline that's as wide as the songs. macOS draws lines between the
+/// titles too, and its own line goes on past the songs.
+final class SongHeaderView: NSTableHeaderView {
+    var look = SongTableLook(dark: true, glass: false) {
+        didSet { if look != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let table = tableView else { return }
+        for (index, column) in table.tableColumns.enumerated() where !column.isHidden {
+            // The table scrolls sideways in a narrow window, and the header with it.
+            let cells = table.cellSpan(ofColumn: index)
+            column.headerCell.draw(withFrame: NSRect(x: cells.lowerBound, y: bounds.minY, width: cells.upperBound - cells.lowerBound, height: bounds.height), in: self)
+        }
+        guard let songs = table.songsSpan else { return }
+        look.line.setFill()
+        NSRect(x: songs.lowerBound, y: isFlipped ? bounds.maxY - 1 : bounds.minY, width: songs.upperBound - songs.lowerBound, height: 1).fill()
+    }
+}
+
+/// A column's title, with a small arrow after it while the songs are sorted by it.
+final class SongHeaderCell: NSTableHeaderCell {
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let header = controlView as? SongHeaderView, let table = header.tableView, !stringValue.isEmpty else { return }
+        let sorted = table.sortDescriptors.first
+        let key = table.tableColumns.first { $0.headerCell === self }?.sortDescriptorPrototype?.key
+        let isSorted = key != nil && sorted?.key == key
+        let title = NSAttributedString(string: stringValue, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: isSorted ? header.look.text : header.look.secondaryText,
+        ])
+        let size = title.size()
+        let trailing = alignment == .right
+        // Right over the text of its column.
+        let inset = key == "format" ? ChipCell.textInset : TextCell.textInset
+        let x = trailing ? cellFrame.maxX - inset - size.width : cellFrame.minX + inset
+        let y = cellFrame.midY - size.height / 2 - 1
+        title.draw(at: NSPoint(x: x, y: y))
+        guard isSorted, let arrow = NSImage(systemSymbolName: sorted?.ascending == true ? "chevron.up" : "chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .bold).applying(.init(paletteColors: [header.look.secondaryText]))) else { return }
+        let arrowX = trailing ? x - arrow.size.width - 4 : x + size.width + 4
+        arrow.draw(in: NSRect(x: arrowX, y: cellFrame.midY - arrow.size.height / 2 - 1, width: arrow.size.width, height: arrow.size.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }
 
 final class TextCell: NSTableCellView {
+    /// Where the text starts in the cell.
+    static let textInset: CGFloat = 2
     private let label = NSTextField(labelWithString: "")
 
     init(identifier: NSUserInterfaceItemIdentifier) {
@@ -553,9 +597,10 @@ final class TextCell: NSTableCellView {
     }
 }
 
-/// The song's cover, or a speaker while it's the playing song.
+/// The song's cover, with a speaker on it while it's the playing song.
 final class CoverCell: NSTableCellView {
     private let art = NSImageView()
+    private let shade = NSView()
     private let icon = NSImageView()
     private var path: String?
 
@@ -567,17 +612,28 @@ final class CoverCell: NSTableCellView {
         art.wantsLayer = true
         art.layer?.cornerRadius = 5
         art.layer?.masksToBounds = true
+        shade.translatesAutoresizingMaskIntoConstraints = false
+        shade.wantsLayer = true
+        shade.layer?.cornerRadius = 5
+        shade.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
         icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        icon.contentTintColor = .white
         addSubview(art)
+        addSubview(shade)
         addSubview(icon)
         NSLayoutConstraint.activate([
-            art.centerXAnchor.constraint(equalTo: centerXAnchor),
+            // Its left edge is the page title's.
+            art.leadingAnchor.constraint(equalTo: leadingAnchor),
             art.centerYAnchor.constraint(equalTo: centerYAnchor),
             art.widthAnchor.constraint(equalToConstant: 30),
             art.heightAnchor.constraint(equalToConstant: 30),
-            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            shade.leadingAnchor.constraint(equalTo: art.leadingAnchor),
+            shade.trailingAnchor.constraint(equalTo: art.trailingAnchor),
+            shade.topAnchor.constraint(equalTo: art.topAnchor),
+            shade.bottomAnchor.constraint(equalTo: art.bottomAnchor),
+            icon.centerXAnchor.constraint(equalTo: art.centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: art.centerYAnchor),
         ])
     }
 
@@ -585,13 +641,12 @@ final class CoverCell: NSTableCellView {
         fatalError("not used")
     }
 
-    func show(_ track: Track, isCurrent: Bool, isPlaying: Bool, accent: NSColor) {
-        art.isHidden = isCurrent
+    func show(_ track: Track, isCurrent: Bool, isPlaying: Bool) {
+        shade.isHidden = !isCurrent
         icon.isHidden = !isCurrent
         if isCurrent {
             icon.image = NSImage(systemSymbolName: isPlaying ? "speaker.wave.2.fill" : "speaker.fill",
                                  accessibilityDescription: isPlaying ? "Playing" : "Paused")
-            icon.contentTintColor = accent
         }
         guard path != track.path || art.image == nil else { return }
         path = track.path
@@ -615,6 +670,8 @@ final class CoverCell: NSTableCellView {
 
 /// "FLAC 24/96" in a thin outline. Only hi-res songs get the outline, so they stand out.
 final class ChipCell: NSTableCellView {
+    /// Where the text starts in the cell. Formats without an outline keep the outline's space.
+    static let textInset: CGFloat = 8
     private let label = NSTextField(labelWithString: "")
     private let box = NSView()
 

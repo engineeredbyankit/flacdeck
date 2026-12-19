@@ -112,7 +112,7 @@ struct StudioColors {
     var tile: Color { Palette(dark: isDark).panel }
     var tileHover: Color { Color(hex: isDark ? 0x292C33 : 0xE3E6EB) }
     /// A row under the pointer.
-    var rowHover: Color { isDark ? .white.opacity(0.06) : .black.opacity(0.045) }
+    var rowHover: Color { Palette(dark: isDark).hoveredRow }
     /// The section that's open, on the window.
     var railOn: Color { isDark ? Color(hex: 0x22252B) : .white }
     /// Orange notes about the sound: a deeper orange on white, to stay easy to read.

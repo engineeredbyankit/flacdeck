@@ -9,6 +9,7 @@ struct SongRow: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryModel.self) private var library
+    @Environment(ThemeModel.self) private var theme
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -25,7 +26,7 @@ struct SongRow: View {
                     if isCurrent {
                         Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(theme.accent(for: scheme, settings: settings))
                     } else if let number {
                         Text("\(number)")
                             .font(.system(size: 12))
@@ -78,6 +79,8 @@ struct SongRow: View {
         .padding(.vertical, 3)
         .opacity(isAvailable ? 1 : 0.45)
         .contentShape(Rectangle())
+        // The line under it starts at the title, with a number in front or without.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in speakerOnCover ? 48 : 84 }
     }
 }
 

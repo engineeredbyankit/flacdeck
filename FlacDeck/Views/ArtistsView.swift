@@ -150,6 +150,7 @@ struct ArtistRow: View {
         }
         .frame(height: 46)
         .contentShape(Rectangle())
+        .highlightsOnHover()
     }
 }
 

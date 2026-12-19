@@ -177,29 +177,43 @@ enum PlaySource {
     }
 }
 
-/// The songs of Up Next, each drawn by `row`. Drag to reorder, Delete to take the selected ones
-/// out, double-click (or Play Now) to jump to one.
+/// The songs of Up Next, each drawn by `row`, which is told whether it's selected and draws its own
+/// highlight (UpNextHighlight). Drag to reorder, Delete to take the selected ones out, double-click
+/// (or Play Now) to jump to one.
 struct UpNextSongs<Row: View>: View {
     let entries: [QueueEntry]
     let rowHeight: CGFloat
-    @ViewBuilder var row: (QueueEntry) -> Row
+    @ViewBuilder var row: (QueueEntry, Bool) -> Row
     @Environment(PlayerController.self) private var player
     @State private var selection = Set<UUID>()
 
     var body: some View {
         List(selection: $selection) {
             ForEach(entries) { entry in
-                row(entry)
-                .tag(entry.id)
-                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                row(entry, selection.contains(entry.id))
+                    .background(SystemSelectionOff())
+                    .tag(entry.id)
+                    .listRowInsets(EdgeInsets())
             }
             .onMove { offsets, destination in
                 player.moveUpNext(fromOffsets: offsets, toOffset: destination)
             }
             UpNextMore()
         }
-        .listStyle(.plain)
+        // Not .plain: that one has square edges around a right-clicked song. This one adds 16 points
+        // on each side, and 10 above the first song and below the last.
+        .listStyle(.inset)
         .scrollContentBackground(.hidden)
+        .safeAreaPadding(.bottom, 6)
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 10)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 22)
+            }
+        }
         .environment(\.defaultMinListRowHeight, rowHeight)
         .onDeleteCommand {
             remove(selection)

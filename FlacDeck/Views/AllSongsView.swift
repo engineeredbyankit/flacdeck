@@ -8,7 +8,6 @@ struct AllSongsView: View {
     @Environment(UIState.self) private var ui
     @Environment(PlaylistModel.self) private var playlists
     @Environment(AppSettings.self) private var settings
-    @Environment(ThemeModel.self) private var theme
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -22,7 +21,6 @@ struct AllSongsView: View {
                 version: library.tracksVersion,
                 currentPath: player.currentTrack?.path,
                 isPlaying: player.isPlaying,
-                accent: NSColor(theme.accent(for: scheme, settings: settings)),
                 look: SongTableLook(dark: scheme == .dark, glass: settings.isGlass),
                 revealRequest: ui.revealCurrentRequest,
                 revealOnOpen: ui.revealIsFresh,
@@ -115,6 +113,7 @@ struct SearchResultsView: View {
                     ForEach(results) { track in
                         SongRow(track: track, showsAlbum: true)
                             .tag(track.id)
+                            .rowHighlight(track.id, in: $selection)
                     }
                 }
                 .clearScrollBackground()

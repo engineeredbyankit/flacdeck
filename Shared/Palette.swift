@@ -68,9 +68,19 @@ struct Palette {
         pick(dark: .white.opacity(0.08), darkGlass: .white.opacity(0.14), light: .black.opacity(0.05), lightGlass: .black.opacity(0.06))
     }
 
-    /// The selected or playing row.
+    /// The section that's open in a sidebar, and pressed buttons.
     var selection: Color {
         pick(dark: .white.opacity(0.10), darkGlass: .white.opacity(0.16), light: .black.opacity(0.07), lightGlass: .black.opacity(0.08))
+    }
+
+    /// The selected songs in a list. Soft, so the text on them keeps its colors.
+    var selectedRow: Color {
+        pick(dark: .white.opacity(0.15), darkGlass: .white.opacity(0.20), light: .black.opacity(0.10), lightGlass: .black.opacity(0.10))
+    }
+
+    /// A row under the pointer that opens or plays with one click.
+    var hoveredRow: Color {
+        pick(dark: .white.opacity(0.06), darkGlass: .white.opacity(0.08), light: .black.opacity(0.045), lightGlass: .black.opacity(0.045))
     }
 
     /// Sidebar icons.

@@ -14,7 +14,7 @@ struct GlassUpNext: View {
 
     var body: some View {
         let upcoming = player.upNextStart
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: upcoming.isEmpty ? 10 : 0) {
             header(upcoming)
                 .padding(.horizontal, 18)
             if upcoming.isEmpty {
@@ -25,17 +25,9 @@ struct GlassUpNext: View {
                     .padding(.horizontal, 18)
                     .padding(.bottom, 12)
             } else {
-                UpNextSongs(entries: upcoming, rowHeight: 54) { entry in
-                    GlassUpNextRow(entry: entry, place: (upcoming.firstIndex { $0.id == entry.id } ?? 0) + 1) {
+                UpNextSongs(entries: upcoming, rowHeight: 54) { entry, isSelected in
+                    GlassUpNextRow(entry: entry, place: (upcoming.firstIndex { $0.id == entry.id } ?? 0) + 1, isSelected: isSelected) {
                         player.removeFromUpNext([entry.id])
-                    }
-                }
-                .padding(.horizontal, 4)
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22)
                     }
                 }
             }
@@ -93,6 +85,7 @@ private struct GlassUpNextRow: View {
     let entry: QueueEntry
     /// 1 for the next song, which is shown large.
     let place: Int
+    let isSelected: Bool
     let onRemove: () -> Void
     @State private var hovering = false
 
@@ -140,12 +133,14 @@ private struct GlassUpNextRow: View {
         .frame(height: isNext ? 88 : 54)
         .background {
             if isNext {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(.white.opacity(0.42))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .strokeBorder(.white.opacity(0.6), lineWidth: 1)
-                    }
+                // Selected it's a shade darker, like the rows under it, and stays a card.
+                let card = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                card.fill(isSelected ? ink.selectedRow : .white.opacity(0.42))
+                    .overlay(card.strokeBorder(.white.opacity(0.6), lineWidth: 1))
+            } else if isSelected {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(ink.selectedRow)
+                    .padding(.vertical, RowShape.gap)
             }
         }
         .contentShape(Rectangle())

@@ -357,6 +357,7 @@ struct HomeList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .highlightsOnHover()
                 .overlay(alignment: .top) {
                     Rectangle()
                         .fill(palette.line)

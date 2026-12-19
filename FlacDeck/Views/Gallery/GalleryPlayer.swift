@@ -331,7 +331,7 @@ private struct GalleryUpNext: View {
                 }
             }
             .padding(.horizontal, GalleryLayout.panelSide)
-            .padding(.bottom, 6)
+            .padding(.bottom, upcoming.isEmpty ? 6 : 0)
             if upcoming.isEmpty {
                 Text(emptyLine)
                     .font(.system(size: 12))
@@ -340,13 +340,12 @@ private struct GalleryUpNext: View {
                     .padding(.horizontal, GalleryLayout.panelSide)
                     .padding(.top, 2)
             } else {
-                UpNextSongs(entries: upcoming, rowHeight: 46) { entry in
-                    GalleryUpNextRow(entry: entry) {
+                UpNextSongs(entries: upcoming, rowHeight: 46) { entry, isSelected in
+                    GalleryUpNextRow(entry: entry, isSelected: isSelected) {
                         player.removeFromUpNext([entry.id])
                     }
                     .listRowSeparator(.hidden)
                 }
-                .padding(.horizontal, 4)
                 .frame(maxHeight: .infinity)
             }
         }
@@ -374,6 +373,7 @@ private struct GalleryUpNext: View {
 
 private struct GalleryUpNextRow: View {
     let entry: QueueEntry
+    let isSelected: Bool
     let onRemove: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -420,6 +420,7 @@ private struct GalleryUpNextRow: View {
             }
         }
         .frame(height: 44)
+        .rowBox(isSelected ? palette.selectedRow : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .help("\(entry.track.title)\n\(entry.track.displayArtist)")

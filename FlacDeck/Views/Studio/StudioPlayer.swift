@@ -357,14 +357,12 @@ private struct StudioUpNext: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
             } else {
-                UpNextSongs(entries: upcoming, rowHeight: 48) { entry in
-                    StudioUpNextRow(entry: entry) {
+                UpNextSongs(entries: upcoming, rowHeight: 48) { entry, isSelected in
+                    StudioUpNextRow(entry: entry, isSelected: isSelected) {
                         player.removeFromUpNext([entry.id])
                     }
                     .listRowSeparator(.hidden)
                 }
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
             }
         }
     }
@@ -380,6 +378,7 @@ private struct StudioUpNext: View {
 /// Title over artist, with the length and the format at their ends.
 private struct StudioUpNextRow: View {
     let entry: QueueEntry
+    let isSelected: Bool
     let onRemove: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -430,6 +429,7 @@ private struct StudioUpNextRow: View {
             }
         }
         .frame(height: 46)
+        .rowBox(isSelected ? palette.selectedRow : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }

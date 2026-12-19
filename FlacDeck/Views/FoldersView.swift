@@ -158,6 +158,7 @@ struct FolderContentView: View {
                         ForEach(Array(songs.enumerated()), id: \.element.id) { index, track in
                             SongRow(track: track, number: folder.isSingleAlbum ? (track.trackNumber ?? index + 1) : index + 1)
                                 .tag(track.id)
+                                .rowHighlight(track.id, in: $selection)
                                 .id(track.id)
                         }
                     } header: {
@@ -317,6 +318,7 @@ struct FolderRow: View {
         .frame(height: 46)
         .opacity(library.isAvailable(path: folder.path + "/") ? 1 : 0.5)
         .contentShape(Rectangle())
+        .highlightsOnHover()
     }
 
     private var subtitle: String {

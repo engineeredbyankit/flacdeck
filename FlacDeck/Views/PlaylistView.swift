@@ -31,6 +31,7 @@ struct PlaylistView: View {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         SongRow(track: row.track, number: index + 1, showsAlbum: true)
                             .tag(row.id)
+                            .rowHighlight(row.id, in: $selection)
                     }
                     .onMove { source, destination in
                         move(source, to: destination, rows: rows, count: paths.count)

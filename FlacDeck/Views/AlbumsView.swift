@@ -247,6 +247,7 @@ struct SongList: View {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                 SongRow(track: track, number: numbered ? (track.trackNumber ?? index + 1) : nil, showsAlbum: showsAlbum)
                     .tag(track.id)
+                    .rowHighlight(track.id, in: $selection)
             }
         }
         .clearScrollBackground()
