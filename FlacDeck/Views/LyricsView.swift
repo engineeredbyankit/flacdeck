@@ -120,6 +120,21 @@ struct LyricsPanel: View {
     }
 }
 
+/// Now Playing can give the lyrics the whole height: what's under them folds into a slim bar.
+enum LyricsRoom {
+    static func give(_ isOn: Bool) {
+        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.35)) {
+            AppSettings.shared.lyricsHaveRoom = isOn
+        }
+    }
+
+    // One is gone before the other is there, so their words never lie on top of each other.
+    static let openFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)),
+                                                   removal: .opacity.animation(.easeOut(duration: 0.16)))
+    static let barFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.14)),
+                                                  removal: .opacity.animation(.easeOut(duration: 0.1)))
+}
+
 extension EnvironmentValues {
     /// The size of synced lyrics. Plain ones and the space between lines go with it.
     @Entry var lyricSize: CGFloat = 22
@@ -173,8 +188,7 @@ struct LyricsLines: View {
                 .padding(.vertical, 28)
             }
             .scrollIndicators(.hidden)
-            // Studio fades them out itself, under the song's name and over its tiles.
-            .modifier(FadedEdges(isOn: settings.look != .studio))
+            .modifier(FadedEdges())
             .onChange(of: current) { _, newValue in
                 guard let newValue else { return }
                 withAnimation(.smooth(duration: 0.45)) {
@@ -220,17 +234,14 @@ struct LyricsLines: View {
 /// Lines fade out at the top and bottom instead of being cut through. They're gone a little before
 /// the edge, so there's never half a line there.
 private struct FadedEdges: ViewModifier {
-    let isOn: Bool
-
     func body(content: Content) -> some View {
-        let edge: Color = isOn ? .clear : .black
         content.mask {
             VStack(spacing: 0) {
-                LinearGradient(stops: [.init(color: edge, location: 0), .init(color: edge, location: 0.3), .init(color: .black, location: 1)],
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: 30)
                 Color.black
-                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: edge, location: 0.78), .init(color: edge, location: 1)],
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 0.78), .init(color: .clear, location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: 48)
             }

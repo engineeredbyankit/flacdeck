@@ -277,9 +277,10 @@ final class AppSettings {
         didSet { defaults.set(showLyrics, forKey: Keys.showLyrics) }
     }
 
-    /// Now Playing in Liquid Glass: Up Next is a slim bar, so the lyrics have the whole height.
-    var upNextMinimized: Bool {
-        didSet { defaults.set(upNextMinimized, forKey: Keys.upNextMinimized) }
+    /// Now Playing: what's under the lyrics (Up Next in Liquid Glass, the song's tiles in Studio) is
+    /// a slim bar, so the lyrics have the whole height.
+    var lyricsHaveRoom: Bool {
+        didSet { defaults.set(lyricsHaveRoom, forKey: Keys.lyricsHaveRoom) }
     }
 
     /// Ask lrclib.net when a song has no lyrics of its own.
@@ -307,7 +308,7 @@ final class AppSettings {
         static let accent = "accent"
         static let themeButton = "showThemeButton"
         static let showLyrics = "showLyrics"
-        static let upNextMinimized = "upNextMinimized"
+        static let lyricsHaveRoom = "lyricsHaveRoom"
         static let lyricsOnline = "lyricsOnline"
         static let watchFolder = "watchFolder"
         static let exclusiveMode = "exclusiveMode"
@@ -335,7 +336,7 @@ final class AppSettings {
             found[page] = PageLayout(rawValue: stored.string(forKey: page.key) ?? "")
         }
         showLyrics = stored.object(forKey: Keys.showLyrics) as? Bool ?? true
-        upNextMinimized = stored.bool(forKey: Keys.upNextMinimized)
+        lyricsHaveRoom = stored.bool(forKey: Keys.lyricsHaveRoom)
         lyricsOnline = stored.object(forKey: Keys.lyricsOnline) as? Bool ?? true
         watchFolder = stored.object(forKey: Keys.watchFolder) as? Bool ?? true
         exclusiveMode = stored.object(forKey: Keys.exclusiveMode) as? Bool ?? false

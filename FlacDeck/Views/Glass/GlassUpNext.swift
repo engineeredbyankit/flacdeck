@@ -12,7 +12,6 @@ struct GlassUpNext: View {
     @Environment(UIState.self) private var ui
     @Environment(PlaylistModel.self) private var playlists
     @Environment(LibraryModel.self) private var library
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let ink = Palette(.light, glass: true)
     private static let barHeight: CGFloat = 58
@@ -25,23 +24,17 @@ struct GlassUpNext: View {
         ZStack(alignment: .top) {
             if isMinimized {
                 bar(upcoming.first?.track)
-                    .transition(Self.barFade)
+                    .transition(LyricsRoom.barFade)
             } else {
                 card(upcoming)
                     .frame(height: cardHeight)
-                    .transition(Self.cardFade)
+                    .transition(LyricsRoom.openFade)
             }
         }
         .frame(height: isMinimized ? Self.barHeight : cardHeight, alignment: .top)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .silverCard(cornerRadius: cornerRadius)
     }
-
-    // One is gone before the other is there, so their words never lie on top of each other.
-    static let cardFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)),
-                                                   removal: .opacity.animation(.easeOut(duration: 0.16)))
-    static let barFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.14)),
-                                                  removal: .opacity.animation(.easeOut(duration: 0.1)))
 
     private func card(_ upcoming: [QueueEntry]) -> some View {
         VStack(alignment: .leading, spacing: upcoming.isEmpty ? 10 : 0) {
@@ -70,7 +63,7 @@ struct GlassUpNext: View {
     /// The next song and nothing more. A click anywhere opens the card again.
     private func bar(_ next: Track?) -> some View {
         Button {
-            setMinimized(false)
+            LyricsRoom.give(false)
         } label: {
             HStack(spacing: 11) {
                 if let next {
@@ -103,12 +96,6 @@ struct GlassUpNext: View {
         .help("Show Up Next")
         .accessibilityLabel("Show Up Next")
         .accessibilityValue(next.map { "\($0.title), \($0.displayArtist)" } ?? emptyLine)
-    }
-
-    private func setMinimized(_ isOn: Bool) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) {
-            settings.upNextMinimized = isOn
-        }
     }
 
     private var emptyLine: String {
@@ -168,7 +155,7 @@ struct GlassUpNext: View {
             buttons()
             if settings.showLyrics {
                 Button {
-                    setMinimized(true)
+                    LyricsRoom.give(true)
                 } label: {
                     Image(systemName: "chevron.down")
                 }

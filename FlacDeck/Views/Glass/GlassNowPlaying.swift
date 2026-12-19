@@ -19,7 +19,7 @@ struct GlassNowPlaying: View {
             let side = isLow ? 148 : max(220, min(height - songHeight - GlassNowPlayingMain.controlsHeight, width * 0.40, 600))
             let column = isLow ? max(310, min(width * 0.40, 400)) : max(side, 290)
             // Without lyrics there's nothing to make room for.
-            let isMinimized = settings.showLyrics && settings.upNextMinimized
+            let isMinimized = settings.showLyrics && settings.lyricsHaveRoom
             let threeColumns = width > 1180 && settings.showLyrics && !isMinimized
             HStack(alignment: .top, spacing: width < 840 ? 32 : 44) {
                 // It scrolls only when a long note or title needs more room than there is.
@@ -42,7 +42,7 @@ struct GlassNowPlaying: View {
                     GlassNotice()
                     if !threeColumns {
                         GlassUpNext(maxHeight: settings.showLyrics ? max(250, min(height * 0.56, 480)) : height - 28, isMinimized: isMinimized)
-                            .transition(GlassUpNext.barFade)
+                            .transition(LyricsRoom.barFade)
                     }
                     if !settings.showLyrics {
                         Spacer(minLength: 0)
@@ -52,7 +52,7 @@ struct GlassNowPlaying: View {
                 if threeColumns {
                     GlassUpNext(maxHeight: height - 28, isMinimized: false)
                         .frame(width: min(width * 0.28, 440))
-                        .transition(GlassUpNext.cardFade)
+                        .transition(LyricsRoom.openFade)
                 }
             }
             .pageEdges()

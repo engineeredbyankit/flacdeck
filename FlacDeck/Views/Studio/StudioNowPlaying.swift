@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// Now Playing in the Studio look: the lyrics, big, and what there is to know about the song in
-/// tiles under them. The cover, the controls and Up Next are in the panel on the right.
+/// tiles under them, which fold into a slim bar. The cover, the controls and Up Next are in the
+/// panel on the right.
 struct StudioNowPlaying: View {
     let track: Track
     @Environment(AppSettings.self) private var settings
-    @Environment(LyricsStore.self) private var lyrics
 
     var body: some View {
         GeometryReader { geometry in
@@ -15,23 +15,7 @@ struct StudioNowPlaying: View {
                     StudioNowPlayingTitle(track: track, size: PageStyle.studio.titleSize)
                     LyricsPanel(track: track)
                         .environment(\.lyricSize, min(max(width * 0.038, 24), 38).rounded())
-                        // The sung line grows by a tenth: room for it at the end of a long one.
-                        .contentMargins(.trailing, width * 0.1, for: .scrollContent)
                         .frame(maxHeight: .infinity)
-                        .mask {
-                            // Lines fade out under the header and over the tiles.
-                            VStack(spacing: 0) {
-                                if lyrics.lyrics?.lines.isEmpty == false {
-                                    Color.black
-                                        .frame(height: 24)
-                                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                                        .frame(height: 30)
-                                }
-                                Color.black
-                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 44)
-                            }
-                        }
                         .padding(.top, 14)
                 } else {
                     // Without lyrics the song's name is the page.
@@ -39,8 +23,20 @@ struct StudioNowPlaying: View {
                     StudioNowPlayingTitle(track: track, size: min(max(width * 0.075, 40), 76).rounded())
                         .padding(.bottom, 28)
                 }
-                StudioSongFacts(track: track, columns: width > 960 ? 4 : 2)
-                    .padding(.top, 8)
+                // Without lyrics there's nothing to make room for.
+                let canFold = settings.showLyrics
+                // It moves as one, with the edge of the lyrics, so they never lie on the tiles.
+                ZStack(alignment: .top) {
+                    if canFold, settings.lyricsHaveRoom {
+                        StudioSongFacts(track: track, style: .bar)
+                            .transition(LyricsRoom.barFade)
+                    } else {
+                        StudioSongFacts(track: track, style: .tiles(columns: width > 960 ? 4 : 2, canFold: canFold))
+                            .transition(LyricsRoom.openFade)
+                    }
+                }
+                .geometryGroup()
+                .padding(.top, 8)
             }
             .pageEdges()
             .padding(.top, PageStyle.studio.top)
@@ -111,46 +107,130 @@ private struct StudioNowPlayingTitle: View {
 
 /// The format, what the output does, the album and where the music plays from.
 private struct StudioSongFacts: View {
+    enum Style {
+        case tiles(columns: Int, canFold: Bool)
+        /// All four in one line.
+        case bar
+    }
+
     let track: Track
-    let columns: Int
+    let style: Style
     @Environment(PlayerController.self) private var player
     @Environment(LibraryModel.self) private var library
     @Environment(PlaylistModel.self) private var playlists
     @Environment(UIState.self) private var ui
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        switch style {
+        case .tiles(let columns, let canFold):
+            tiles(columns: columns, canFold: canFold)
+        case .bar:
+            bar
+        }
+    }
+
+    private func tiles(columns: Int, canFold: Bool) -> some View {
         let album = library.album(of: track)
-        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+        return Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             if columns == 4 {
                 GridRow {
                     format
-                    output
+                    output()
                     albumTile(album)
-                    source
+                    source(hasButton: canFold)
                 }
             } else {
                 GridRow {
                     format
-                    output
+                    output(hasButton: canFold)
                 }
                 GridRow {
                     albumTile(album)
-                    source
+                    source()
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        .overlay(alignment: .topTrailing) {
+            if canFold {
+                Button {
+                    LyricsRoom.give(true)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .buttonStyle(StudioDiscStyle())
+                .padding(7)
+                .help("Minimize this, so the lyrics have the whole height")
+                .accessibilityLabel("Minimize Song Details")
+            }
+        }
+    }
+
+    /// A click anywhere brings the tiles back.
+    private var bar: some View {
+        let more = [outputName, track.displayAlbum, sourceName]
+        return Button {
+            LyricsRoom.give(false)
+        } label: {
+            HStack(spacing: 8) {
+                if outputWarns {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(StudioColors(scheme).warning)
+                }
+                // Only what fits in full. The output's name is the last to go.
+                ViewThatFits(in: .horizontal) {
+                    barLine(more)
+                    barLine(more.dropLast())
+                    barLine(more.prefix(1))
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up")
+                    .modifier(StudioDisc())
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 7)
+        }
+        .buttonStyle(StudioBarStyle())
+        .help(outputWarns ? outputNote : "Show the format, the output, the album and where the music plays from")
+        .accessibilityLabel("Show Song Details")
+        .accessibilityValue(([track.formatSummary] + more + (outputWarns ? [outputNote] : [])).joined(separator: ", "))
+    }
+
+    private func barLine(_ more: some Sequence<String>) -> some View {
+        let palette = Palette(scheme)
+        let format = Text(track.formatSummary)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(palette.text)
+        let rest = Text(more.map { "  ·  " + $0 }.joined())
+            .font(.system(size: 13))
+            .foregroundStyle(palette.secondaryText)
+        return Text("\(format)\(rest)")
+            .lineLimit(1)
     }
 
     private var format: some View {
         StudioFact(label: "Format", value: track.formatSummary, detail: formatDetail)
     }
 
-    private var output: some View {
-        let warns = player.rateNote != nil && player.switchingToRate == nil
-        let note = QualityLine.note(for: track, player: player)
+    private var outputWarns: Bool {
+        player.rateNote != nil && player.switchingToRate == nil
+    }
+
+    private var outputNote: String {
+        QualityLine.note(for: track, player: player)
+    }
+
+    private var outputName: String {
         let name = player.outputName.isEmpty ? player.macOutputName : player.outputName
-        return StudioFact(label: "Output", value: name.isEmpty ? "The Mac's output" : name, detail: note.isEmpty || note == player.outputName ? "Where the music will play" : note, warns: warns)
+        return name.isEmpty ? "The Mac's output" : name
+    }
+
+    private func output(hasButton: Bool = false) -> some View {
+        let note = outputNote
+        return StudioFact(label: "Output", value: outputName, detail: note.isEmpty || note == player.outputName ? "Where the music will play" : note,
+                          warns: outputWarns, hasButton: hasButton)
     }
 
     private func albumTile(_ album: Album?) -> some View {
@@ -158,9 +238,12 @@ private struct StudioSongFacts: View {
                    help: "Go to the album", open: album.map { album in { ui.open(album: album.id) } })
     }
 
-    private var source: some View {
-        StudioFact(label: "Playing from", value: PlaySource.name(player.context, playlists: playlists, library: library) ?? "The queue",
-                   detail: place, help: "Go there", open: openSource)
+    private var sourceName: String {
+        PlaySource.name(player.context, playlists: playlists, library: library) ?? "The queue"
+    }
+
+    private func source(hasButton: Bool = false) -> some View {
+        StudioFact(label: "Playing from", value: sourceName, detail: place, hasButton: hasButton, help: "Go there", open: openSource)
     }
 
     /// "44.1 kHz, 16-bit, stereo"
@@ -205,6 +288,8 @@ private struct StudioFact: View {
     let value: String
     var detail = ""
     var warns = false
+    /// Leaves room for the button in its corner.
+    var hasButton = false
     var help = ""
     var open: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
@@ -215,13 +300,16 @@ private struct StudioFact: View {
         let colors = StudioColors(scheme)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let face = VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(palette.secondaryText)
-            Text(value)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(palette.text)
-                .lineLimit(1)
+            Group {
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.secondaryText)
+                Text(value)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+            }
+            .padding(.trailing, hasButton ? 24 : 0)
             Text(detail.isEmpty ? " " : detail)
                 .font(.system(size: 12))
                 .foregroundStyle(warns ? colors.warning : palette.secondaryText)
@@ -242,5 +330,48 @@ private struct StudioFact: View {
                 .help(value)
                 .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// A sign on a small round plate, on the tiles.
+private struct StudioDisc: ViewModifier {
+    var isLit = false
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(isLit ? Palette(scheme).text : Palette(scheme).secondaryText)
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(Palette(scheme).text.opacity(0.08)))
+            .contentShape(Circle())
+    }
+}
+
+private struct StudioDiscStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(StudioDisc(isLit: hovering))
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// The tiles as one slim bar.
+private struct StudioBarStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let colors = StudioColors(scheme)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .frame(height: 40)
+            .background(shape.fill(hovering ? colors.tileHover : colors.tile))
+            .contentShape(shape)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .onHover { hovering = $0 }
     }
 }
