@@ -29,7 +29,7 @@ struct SettingsView: View {
         }
         .frame(width: 560)
         .navigationTitle(page.title)
-        .songTint()
+        .quietTint()
         .windowBackground()
     }
 }
@@ -182,6 +182,7 @@ private struct GeneralSettings: View {
                 HStack(spacing: 12) {
                     Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
                         .toggleStyle(.checkbox)
+                        .switchTint()
                     Button("Check Now") {
                         updates.checkNow()
                     }
@@ -192,6 +193,7 @@ private struct GeneralSettings: View {
                 SettingRow(title: "Usage count", help: "Once a day FlacDeck tells TelemetryDeck it was used, so I can see how many people use it. It sends a random ID made on this Mac and the app version, nothing about your music.") {
                     Toggle("Count me as a FlacDeck user", isOn: $settings.shareUsageCount)
                         .toggleStyle(.checkbox)
+                        .switchTint()
                 }
             }
         }
@@ -251,6 +253,7 @@ private struct AppearanceSettings: View {
             SettingRow(title: "Toolbar") {
                 Toggle("Show the light and dark button", isOn: $settings.showThemeButton)
                     .toggleStyle(.checkbox)
+                    .switchTint()
             }
         }
         .padding(.horizontal, 28)

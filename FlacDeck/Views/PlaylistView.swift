@@ -318,6 +318,7 @@ struct AddSongsSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
+                .quietTint()
                 Button(chosen.isEmpty ? "Add Songs" : (chosen.count == 1 ? "Add 1 Song" : "Add \(chosen.count) Songs")) {
                     playlists.add(paths: chosen, to: playlistID)
                     dismiss()

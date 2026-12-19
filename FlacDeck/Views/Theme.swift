@@ -240,6 +240,15 @@ struct SongTint: ViewModifier {
     }
 }
 
+private struct QuietTint: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.tint(Palette(scheme, glass: settings.isGlass).silver)
+    }
+}
+
 private struct SwitchTint: ViewModifier {
     @Environment(AppSettings.self) private var settings
     @Environment(ThemeModel.self) private var theme
@@ -375,8 +384,14 @@ extension View {
         modifier(SongTint())
     }
 
-    /// For switches: macOS puts a white knob on them, which the Silver accent hardly shows in dark
-    /// mode. There it's a deeper silver.
+    /// For macOS's own buttons and menus: silver with every accent. In the song's color they'd be
+    /// hard to read on glass that has the song's color too.
+    func quietTint() -> some View {
+        modifier(QuietTint())
+    }
+
+    /// For switches and checkboxes: the accent. macOS puts a white knob or mark on them, which the
+    /// Silver accent hardly shows in dark mode. There it's a deeper silver.
     func switchTint() -> some View {
         modifier(SwitchTint())
     }

@@ -61,6 +61,7 @@ struct LyricsPanel: View {
             .menuStyle(.button)
             .buttonStyle(.borderless)
             .menuIndicator(.hidden)
+            .tint(.secondary)
             .fixedSize()
             .help("Lyrics options")
         }
@@ -110,6 +111,7 @@ struct LyricsPanel: View {
                             store.searchAgain(for: track)
                         }
                     }
+                    .quietTint()
                 }
                 .frame(maxWidth: 420, alignment: .leading)
                 .padding(.top, 8)
@@ -253,7 +255,9 @@ struct PasteLyricsSheet: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .songTint()
             }
+            .quietTint()
         }
         .padding(20)
         .frame(width: 540)
