@@ -148,11 +148,9 @@ struct TileGrid<Content: View>: View {
     }
 }
 
-/// FlacDeck's logo inside the app: always the dark one, so it looks the same everywhere (the
-/// light one fades on white), with a thin bright edge that lifts it off black.
+/// FlacDeck's logo inside the app: always the dark one, so it looks the same everywhere.
 struct BrandLogo: View {
     var size: CGFloat = 26
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Image("BrandIcon")
@@ -160,12 +158,6 @@ struct BrandLogo: View {
             .interpolation(.high)
             .environment(\.colorScheme, .dark)
             .frame(width: size, height: size)
-            .overlay {
-                if scheme == .dark {
-                    RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
-                        .strokeBorder(.white.opacity(0.28), lineWidth: 0.75)
-                }
-            }
             .accessibilityHidden(true)
     }
 }
