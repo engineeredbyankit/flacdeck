@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every playlist as a grid of covers, for the looks without a list of playlists on the side
+/// Every playlist as a cover or in a list, for the looks without the playlists on the side
 /// (Gallery and Studio).
 struct PlaylistsView: View {
     @Environment(PlaylistModel.self) private var playlists
@@ -10,12 +10,17 @@ struct PlaylistsView: View {
         let all = playlists.playlists
         VStack(alignment: .leading, spacing: 14) {
             PageHeader(title: "Playlists", subtitle: all.count == 1 ? "1 playlist" : "\(all.count.formatted()) playlists") {
-                Button {
-                    ui.newPlaylistRequest += 1
-                } label: {
-                    Label("New Playlist", systemImage: "plus")
+                HStack(spacing: 10) {
+                    if !all.isEmpty {
+                        LayoutToggle(page: .playlists)
+                    }
+                    Button {
+                        ui.newPlaylistRequest += 1
+                    } label: {
+                        Label("New Playlist", systemImage: "plus")
+                    }
+                    .modifier(PageButtonLook())
                 }
-                .modifier(PageButtonLook())
             }
             .pageEdges()
             if all.isEmpty {
@@ -23,17 +28,11 @@ struct PlaylistsView: View {
                                        description: Text("Make one with New Playlist, or right-click any song and choose Add to Playlist."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    TileGrid {
-                        ForEach(all) { playlist in
-                            PlaylistTile(playlist: playlist)
-                        }
-                    }
-                    .pageEdges()
-                    .padding(.bottom, 24)
+                TilesOrRows(page: .playlists, items: all) { playlist in
+                    PlaylistTile(playlist: playlist)
+                } row: { playlist in
+                    PlaylistsRow(playlist: playlist)
                 }
-                .clearScrollBackground()
-                .fadesUnderHeader()
             }
         }
         .playerBarInset()
@@ -80,6 +79,29 @@ struct PlaylistTile: View {
         }
         .buttonStyle(.plain)
         .help("Open \(playlist.name)")
+        .contextMenu {
+            PlaylistMenu(id: playlist.id)
+        }
+    }
+}
+
+/// The same as a row.
+private struct PlaylistsRow: View {
+    let playlist: Playlist
+    @Environment(PlaylistModel.self) private var playlists
+    @Environment(LibraryModel.self) private var library
+    @Environment(UIState.self) private var ui
+
+    var body: some View {
+        let tracks = playlists.tracks(in: playlist.id, library: library)
+        Button {
+            ui.sidebar = .playlist(playlist.id)
+        } label: {
+            PageRow(title: playlist.name, detail: AllSongsView.summary(tracks), context: .playlist(playlist.id)) {
+                PlaylistCover(tracks: tracks, side: 36, cornerRadius: 6)
+            }
+        }
+        .buttonStyle(.plain)
         .contextMenu {
             PlaylistMenu(id: playlist.id)
         }

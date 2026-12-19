@@ -94,11 +94,7 @@ struct FolderContentView: View {
             PageHeader(title: isRoot ? "Folders" : folder.name, subtitle: subtitle) {
                 HStack(spacing: 10) {
                     if !folder.children.isEmpty {
-                        SegmentedChoice(selection: Binding(get: { settings.folderLayout }, set: { settings.folderLayout = $0 }),
-                                        options: [
-                                            ChoiceOption(value: FolderLayout.grid, symbol: "square.grid.2x2", help: "Show folders as a grid of covers"),
-                                            ChoiceOption(value: FolderLayout.list, symbol: "list.bullet", help: "Show folders as a list"),
-                                        ])
+                        LayoutToggle(page: .folders)
                     }
                     PlayShuffleButtons(tracks: library.allSongs(under: folder), context: .folder(folder.path))
                 }
@@ -115,7 +111,7 @@ struct FolderContentView: View {
         ScrollViewReader { proxy in
             List(selection: $selection) {
                 if !folder.children.isEmpty {
-                    if settings.folderLayout == .grid {
+                    if settings.layout(of: .folders) == .grid {
                         TileGrid {
                             ForEach(folder.children) { child in
                                 button(child) { FolderTile(folder: child) }
@@ -288,30 +284,12 @@ struct FolderCover: View {
 struct FolderRow: View {
     let folder: FolderNode
     @Environment(LibraryModel.self) private var library
-    @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
-        HStack(spacing: 12) {
+        PageRow(title: folder.name, detail: subtitle) {
             FolderCover(folder: folder, side: 36, cornerRadius: 6)
-            Text(folder.name)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.text)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(subtitle)
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(palette.secondaryText)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(palette.secondaryText.opacity(0.7))
         }
-        .frame(height: 46)
         .opacity(library.isAvailable(path: folder.path + "/") ? 1 : 0.5)
-        .contentShape(Rectangle())
-        .highlightsOnHover()
     }
 
     private var subtitle: String {

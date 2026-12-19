@@ -6,7 +6,7 @@ nonisolated enum AlbumSort: String, CaseIterable, Sendable {
     case year
 }
 
-/// Every album as a grid of covers. Clicking one opens its songs.
+/// Every album as a cover or in a list. Clicking one opens its songs.
 struct AlbumsView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(UIState.self) private var ui
@@ -14,7 +14,7 @@ struct AlbumsView: View {
     var body: some View {
         @Bindable var ui = ui
         NavigationStack(path: $ui.albumPages) {
-            AlbumGrid(open: { ui.albumPages.append($0.id) })
+            AllAlbums(open: { ui.albumPages.append($0.id) })
                 .navigationDestination(for: String.self) { id in
                     AlbumDetailView(albumID: id)
                 }
@@ -34,7 +34,7 @@ struct AlbumsView: View {
     }
 }
 
-struct AlbumGrid: View {
+struct AllAlbums: View {
     let open: (Album) -> Void
     @Environment(LibraryModel.self) private var library
     @AppStorage("albumSort") private var sort = AlbumSort.title
@@ -49,16 +49,34 @@ struct AlbumGrid: View {
             PageHeader(title: "Albums",
                        subtitle: TextFilter.count(shown: albums.count, total: all.count, filtering: !terms.isEmpty,
                                                   one: "album", many: "albums")) {
-                HStack(spacing: 12) {
-                    if !all.isEmpty {
-                        FilterField(prompt: "Search albums", text: $query)
+                // In a narrow window the order is in a menu.
+                ViewThatFits(in: .horizontal) {
+                    controls(hasAlbums: !all.isEmpty) {
+                        SegmentedChoice(selection: $sort, options: [
+                            ChoiceOption(value: AlbumSort.title, title: "Title", help: "Sort by album title"),
+                            ChoiceOption(value: AlbumSort.artist, title: "Artist", help: "Sort by artist"),
+                            ChoiceOption(value: AlbumSort.year, title: "Year", help: "Newest first"),
+                        ])
+                        .fixedSize()
                     }
-                    SegmentedChoice(selection: $sort, options: [
-                        ChoiceOption(value: AlbumSort.title, title: "Title", help: "Sort by album title"),
-                        ChoiceOption(value: AlbumSort.artist, title: "Artist", help: "Sort by artist"),
-                        ChoiceOption(value: AlbumSort.year, title: "Year", help: "Newest first"),
-                    ])
-                    .fixedSize()
+                    controls(hasAlbums: !all.isEmpty) {
+                        Menu {
+                            Picker("Sort by", selection: $sort) {
+                                Text("Title").tag(AlbumSort.title)
+                                Text("Artist").tag(AlbumSort.artist)
+                                Text("Year, Newest First").tag(AlbumSort.year)
+                            }
+                            .pickerStyle(.inline)
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .frame(width: 30, height: 30)
+                        }
+                        .menuStyle(.button)
+                        .modifier(PageButtonLook())
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("Sort by title, artist or year")
+                    }
                 }
             }
             .pageEdges()
@@ -70,21 +88,27 @@ struct AlbumGrid: View {
                 ContentUnavailableView.search(text: query)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    TileGrid {
-                        ForEach(albums) { album in
-                            AlbumTile(album: album, open: open)
-                        }
-                    }
-                    .pageEdges()
-                    .padding(.bottom, 24)
+                TilesOrRows(page: .albums, items: albums) { album in
+                    AlbumTile(album: album, open: open)
+                } row: { album in
+                    AlbumRow(album: album, open: open)
                 }
-                .clearScrollBackground()
-                .fadesUnderHeader()
             }
         }
         .playerBarInset()
         .navigationTitle("Albums")
+    }
+
+    private func controls(hasAlbums: Bool, @ViewBuilder order: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            if hasAlbums {
+                FilterField(prompt: "Search albums", text: $query)
+            }
+            order()
+            if hasAlbums {
+                LayoutToggle(page: .albums)
+            }
+        }
     }
 
     private func sorted(_ albums: [Album]) -> [Album] {
@@ -109,7 +133,6 @@ struct AlbumTile: View {
     let album: Album
     let open: (Album) -> Void
     @Environment(LibraryModel.self) private var library
-    @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
 
@@ -141,16 +164,49 @@ struct AlbumTile: View {
         .buttonStyle(.plain)
         .help(album.year.map { "\(album.title), \($0)" } ?? album.title)
         .contextMenu {
-            let tracks = library.tracks(ids: album.trackIDs)
-            Button("Play") {
-                player.play(tracks, startAt: 0, shuffled: false, context: .album(album.id))
-            }
-            Button("Shuffle") {
-                player.shufflePlay(tracks, context: .album(album.id))
-            }
-            Divider()
-            SongMenu(tracks: tracks)
+            AlbumMenu(album: album)
         }
+    }
+}
+
+/// The same as a row, with the year and how long it is.
+private struct AlbumRow: View {
+    let album: Album
+    let open: (Album) -> Void
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        Button {
+            open(album)
+        } label: {
+            PageRow(title: album.title, subtitle: album.artist, year: album.year,
+                    detail: AllSongsView.summary(count: album.trackIDs.count, duration: album.duration)) {
+                ArtworkView(track: album.coverTrackID.flatMap { library.track(id: $0) }, size: 38, cornerRadius: 6)
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            AlbumMenu(album: album)
+        }
+    }
+}
+
+/// An album's right-click menu.
+private struct AlbumMenu: View {
+    let album: Album
+    @Environment(LibraryModel.self) private var library
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        let tracks = library.tracks(ids: album.trackIDs)
+        Button("Play") {
+            player.play(tracks, startAt: 0, shuffled: false, context: .album(album.id))
+        }
+        Button("Shuffle") {
+            player.shufflePlay(tracks, context: .album(album.id))
+        }
+        Divider()
+        SongMenu(tracks: tracks)
     }
 }
 

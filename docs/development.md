@@ -40,7 +40,7 @@ play <file or folder path> | playall | pause | resume | toggle | next | prev | s
 seek <seconds> | shuffle | repeat | rescan | reveal
 view home|folders|songs|albums|artists|favorites|playlists|now|playlist <id> | album <title> | artist <name>
 search <text> | bench <file> | verify <file>|all
-theme system|light|dark | style glass|gallery|studio | glasscolor wallpaper|song | size <width> <height> | type <search text> | accent silver|cover | layout grid|list
+theme system|light|dark | style glass|gallery|studio | glasscolor wallpaper|song | size <width> <height> | type <search text> | accent silver|cover | layout [folders|albums|artists|playlists] grid|list
 volume <0 to 1>|mute | macvolume <0 to 1> | macmute on|off | pick <n> | sleep <minutes>|song|off|status | upnext [move <from> <to>|remove <index>|clear|add <title words>|next <title words>]
 scrolltest | shot [name] | realshot [name] | lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists
 playlist new <name> | add <id> <count> | delete <id> | play <id>

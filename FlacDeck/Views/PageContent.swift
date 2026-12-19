@@ -168,6 +168,112 @@ struct TileGrid<Content: View>: View {
     }
 }
 
+/// Grid or list, at the top of a page that has both. Each page remembers its own.
+struct LayoutToggle: View {
+    let page: LayoutPage
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        SegmentedChoice(selection: Binding(get: { settings.layout(of: page) }, set: { settings.setLayout($0, of: page) }), options: [
+            ChoiceOption(value: PageLayout.grid, symbol: "square.grid.2x2", help: "Show \(page.rawValue) as a grid of covers"),
+            ChoiceOption(value: PageLayout.list, symbol: "list.bullet", help: "Show \(page.rawValue) as a list"),
+        ])
+    }
+}
+
+/// Everything on Albums, Artists or Playlists: tiles in a grid or rows in a list.
+struct TilesOrRows<Item: Identifiable, Tile: View, Row: View>: View {
+    let page: LayoutPage
+    let items: [Item]
+    @ViewBuilder let tile: (Item) -> Tile
+    @ViewBuilder let row: (Item) -> Row
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        switch settings.layout(of: page) {
+        case .grid:
+            ScrollView {
+                TileGrid {
+                    ForEach(items) { tile($0) }
+                }
+                .pageEdges()
+                .padding(.bottom, 24)
+            }
+            .clearScrollBackground()
+            .fadesUnderHeader()
+        case .list:
+            List {
+                ForEach(items) { row($0) }
+            }
+            .clearScrollBackground()
+            .fadesAtTop()
+            // Lines the covers up with the page title.
+            .padding(.horizontal, settings.look.page.listEdge ?? 20)
+        }
+    }
+}
+
+/// A row in such a list, and on Folders: the cover, the name and how much is in it.
+struct PageRow<Cover: View>: View {
+    let title: String
+    /// Under the name: an album's artist.
+    var subtitle: String?
+    /// An album's year, in a column of its own.
+    var year: Int?
+    let detail: String
+    /// Where the music plays from when it's this, for the speaker.
+    var context: PlayContext?
+    @ViewBuilder let cover: Cover
+    @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @Environment(ThemeModel.self) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Palette(scheme, glass: settings.isGlass)
+        HStack(spacing: 12) {
+            cover
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            if let context, player.context == context, player.currentTrack != nil {
+                Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.accent(for: scheme, settings: settings))
+                    .accessibilityLabel(player.isPlaying ? "Playing" : "Paused")
+            }
+            Group {
+                if let year {
+                    Text(String(year))
+                }
+                Text(detail)
+                    // The years stand under each other.
+                    .frame(minWidth: subtitle == nil ? nil : 124, alignment: .trailing)
+            }
+            .font(.system(size: 12))
+            .monospacedDigit()
+            .foregroundStyle(palette.secondaryText)
+            .lineLimit(1)
+            .fixedSize()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.secondaryText.opacity(0.7))
+        }
+        .frame(height: 46)
+        .contentShape(Rectangle())
+        .highlightsOnHover()
+    }
+}
+
 /// FlacDeck's logo inside the app: always the dark one, so it looks the same everywhere.
 struct BrandLogo: View {
     var size: CGFloat = 26

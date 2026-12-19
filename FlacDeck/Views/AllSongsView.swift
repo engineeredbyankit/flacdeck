@@ -84,9 +84,12 @@ struct AllSongsView: View {
 
     /// "478 songs, 32 h 14 min", like a playlist's header.
     static func summary(_ tracks: [Track]) -> String {
-        let count = tracks.count == 1 ? "1 song" : "\(tracks.count.formatted()) songs"
-        guard !tracks.isEmpty else { return count }
-        return "\(count), \(HomeView.duration(tracks.reduce(0) { $0 + $1.duration }))"
+        summary(count: tracks.count, duration: tracks.reduce(0) { $0 + $1.duration })
+    }
+
+    static func summary(count: Int, duration: Double) -> String {
+        let songs = count == 1 ? "1 song" : "\(count.formatted()) songs"
+        return count == 0 ? songs : "\(songs), \(HomeView.duration(duration))"
     }
 }
 

@@ -237,7 +237,9 @@ final class DebugCommands {
                 MainWindow.resizeForDebug(to: NSSize(width: numbers[0], height: numbers[1]))
             }
         case "layout":
-            app.settings.folderLayout = FolderLayout(rawValue: argument) ?? .grid
+            // layout [folders|albums|artists|playlists] grid|list
+            let words = argument.split(separator: " ").map(String.init)
+            app.settings.setLayout(PageLayout(rawValue: words.last ?? "") ?? .grid, of: LayoutPage(rawValue: words.first ?? "") ?? .folders)
         case "scrolltest":
             NotificationCenter.default.post(name: .flacDeckScrollTest, object: nil)
         case "lyrics" where argument == "download":

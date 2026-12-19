@@ -1,37 +1,5 @@
 import SwiftUI
 
-/// An artist on the Artists page: a round picture with the name centered under it.
-struct StudioArtistTile: View {
-    let artist: Artist
-    @Environment(LibraryModel.self) private var library
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Palette(scheme)
-        VStack(spacing: 9) {
-            GeometryReader { geometry in
-                let side = geometry.size.width
-                ArtworkView(track: artist.coverTrackID.flatMap { library.track(id: $0) }, size: side, cornerRadius: side / 2)
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .tileShadow(scheme)
-            VStack(spacing: 1) {
-                Text(artist.name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
-                Text(ArtistDetailView.counts(artist))
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .help("Open \(artist.name)")
-    }
-}
-
 /// A wide tile on Home: a small cover flush at the left, the name, and a play button on the
 /// right under the pointer.
 struct StudioWideTile<Cover: View>: View {

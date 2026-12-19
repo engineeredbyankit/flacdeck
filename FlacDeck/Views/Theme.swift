@@ -749,15 +749,19 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         let palette = Palette(scheme, glass: settings.isGlass)
         HStack(alignment: .bottom, spacing: 24) {
-            if settings.look == .gallery {
-                // The count next to the title where there's room, under it where there isn't.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) { titles(palette) }
-                    VStack(alignment: .leading, spacing: 2) { titles(palette) }
+            Group {
+                if settings.look == .gallery {
+                    // The count next to the title where there's room, under it where there isn't.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { titles(palette) }
+                        VStack(alignment: .leading, spacing: 2) { titles(palette) }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) { titles(palette) }
                 }
-            } else {
-                VStack(alignment: .leading, spacing: 4) { titles(palette) }
             }
+            // The title first, then the controls have all the rest.
+            .layoutPriority(1)
             Spacer(minLength: 0)
             trailing()
         }
@@ -873,7 +877,7 @@ struct FilterField: View {
             }
         }
         .padding(.horizontal, 9)
-        .frame(minWidth: 140, idealWidth: 220, maxWidth: maxWidth)
+        .frame(minWidth: 140, idealWidth: 140, maxWidth: maxWidth)
         .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.field))
         .accessibilityElement(children: .contain)

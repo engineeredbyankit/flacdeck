@@ -85,11 +85,28 @@ nonisolated enum AccentStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-nonisolated enum FolderLayout: String, CaseIterable, Identifiable, Sendable {
+/// The two ways to show what's on a page.
+nonisolated enum PageLayout: String, CaseIterable, Sendable {
     case grid
     case list
+}
 
-    var id: String { rawValue }
+/// The pages that have both, with a toggle at the top (LayoutToggle).
+nonisolated enum LayoutPage: String, CaseIterable, Sendable {
+    case folders
+    case albums
+    case artists
+    case playlists
+
+    /// Where its choice is saved.
+    fileprivate var key: String {
+        switch self {
+        case .folders: "folderLayout"
+        case .albums: "albumLayout"
+        case .artists: "artistLayout"
+        case .playlists: "playlistLayout"
+        }
+    }
 }
 
 /// Choices that stay between launches. The Settings window and the toolbar buttons change them.
@@ -243,8 +260,17 @@ final class AppSettings {
         didSet { defaults.set(showThemeButton, forKey: Keys.themeButton) }
     }
 
-    var folderLayout: FolderLayout {
-        didSet { defaults.set(folderLayout.rawValue, forKey: Keys.folderLayout) }
+    /// Grid or list, for the pages where somebody picked one.
+    private var layouts: [LayoutPage: PageLayout]
+
+    /// Until somebody picks one it's what looks best: covers, and in Liquid Glass the artists' names.
+    func layout(of page: LayoutPage) -> PageLayout {
+        layouts[page] ?? (page == .artists && isGlass ? .list : .grid)
+    }
+
+    func setLayout(_ layout: PageLayout, of page: LayoutPage) {
+        layouts[page] = layout
+        defaults.set(layout.rawValue, forKey: page.key)
     }
 
     var showLyrics: Bool {
@@ -280,7 +306,6 @@ final class AppSettings {
         static let glassColor = "glassColor"
         static let accent = "accent"
         static let themeButton = "showThemeButton"
-        static let folderLayout = "folderLayout"
         static let showLyrics = "showLyrics"
         static let upNextMinimized = "upNextMinimized"
         static let lyricsOnline = "lyricsOnline"
@@ -306,7 +331,9 @@ final class AppSettings {
         glassColor = GlassColor(rawValue: stored.string(forKey: Keys.glassColor) ?? "") ?? .wallpaper
         accent = AccentStyle(rawValue: stored.string(forKey: Keys.accent) ?? "") ?? .silver
         showThemeButton = stored.object(forKey: Keys.themeButton) as? Bool ?? true
-        folderLayout = FolderLayout(rawValue: stored.string(forKey: Keys.folderLayout) ?? "") ?? .grid
+        layouts = LayoutPage.allCases.reduce(into: [:]) { found, page in
+            found[page] = PageLayout(rawValue: stored.string(forKey: page.key) ?? "")
+        }
         showLyrics = stored.object(forKey: Keys.showLyrics) as? Bool ?? true
         upNextMinimized = stored.bool(forKey: Keys.upNextMinimized)
         lyricsOnline = stored.object(forKey: Keys.lyricsOnline) as? Bool ?? true

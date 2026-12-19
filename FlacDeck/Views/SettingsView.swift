@@ -244,10 +244,10 @@ private struct AppearanceSettings: View {
                     ChoiceOption(value: $0, title: $0.title)
                 }, metal: true)
             }
-            SettingRow(title: "Folders", help: "How the Folders page shows your folders.") {
-                SegmentedChoice(selection: $settings.folderLayout, options: [
-                    ChoiceOption(value: FolderLayout.grid, title: "Grid"),
-                    ChoiceOption(value: FolderLayout.list, title: "List"),
+            SettingRow(title: "Folders", help: "How the Folders page shows your folders. \(settings.isGlass ? "Albums and Artists" : "Albums, Artists and Playlists") have the same choice at the top of the page.") {
+                SegmentedChoice(selection: Binding(get: { settings.layout(of: .folders) }, set: { settings.setLayout($0, of: .folders) }), options: [
+                    ChoiceOption(value: PageLayout.grid, title: "Grid"),
+                    ChoiceOption(value: PageLayout.list, title: "List"),
                 ], metal: true)
             }
             SettingRow(title: "Toolbar") {
