@@ -107,7 +107,9 @@ struct PlaybackCommands: Commands {
             Divider()
 
             Button("Show Playing Song") {
-                if ui.sidebar == .nowPlaying || ui.sidebar == .home || ui.sidebar == nil {
+                // Folders and All Songs show it where they are, the other pages go to Folders.
+                ui.endSearch()
+                if ui.sidebar != .folders, ui.sidebar != .allSongs {
                     ui.sidebar = .folders
                 }
                 ui.requestReveal()

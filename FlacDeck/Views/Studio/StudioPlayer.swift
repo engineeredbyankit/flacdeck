@@ -316,7 +316,7 @@ private struct StudioUpNext: View {
 
     var body: some View {
         let palette = Palette(scheme)
-        let upcoming = player.upNext
+        let upcoming = player.upNextStart
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Up Next")
@@ -340,7 +340,7 @@ private struct StudioUpNext: View {
             .foregroundStyle(palette.secondaryText)
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            if let detail = detail(upcoming.count) {
+            if let detail = detail(player.upNextCount) {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(palette.secondaryText)

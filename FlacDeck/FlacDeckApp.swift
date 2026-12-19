@@ -112,6 +112,15 @@ enum MainWindow {
         windows.allObjects.contains { $0.isVisible || $0.isMiniaturized }
     }
 
+    static func contains(_ window: NSWindow) -> Bool {
+        windows.contains(window)
+    }
+
+    /// A library window has the keyboard.
+    static var isKey: Bool {
+        windows.allObjects.contains(where: \.isKeyWindow)
+    }
+
     /// Brings an open library window to the front, without opening a new one.
     static func bringForward() {
         if let window = windows.allObjects.first(where: { $0.isVisible || $0.isMiniaturized }) {

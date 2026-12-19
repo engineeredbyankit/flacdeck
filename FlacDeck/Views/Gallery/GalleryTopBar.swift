@@ -60,6 +60,7 @@ struct GalleryTopBar: View {
         .onChange(of: ui.searchFocusRequest) {
             openSearch()
         }
+        .startsWithoutCursor($searchFocused)
         .onChange(of: ui.sidebar) {
             closeSearch()
         }

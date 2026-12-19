@@ -1446,9 +1446,13 @@ nonisolated final class PlaybackEngine: @unchecked Sendable {
         if case .otherApps? = rateLimit?.limit { changesOutput = true }
         if case .otherApps? = bitsLimit, lock.withLock({ segments.first?.item.bitDepth ?? 0 }) > outputBits { changesOutput = true }
         guard wantsToPlay else {
-            // Paused: the note goes, and the next start sets the output.
+            // Paused: the note goes, and the next start sets the output. Its bits count as unknown
+            // until then, or the note would blame the output for what the other app did.
             if case .otherApps? = rateLimit?.limit { rateLimit = nil }
-            if case .otherApps? = bitsLimit { bitsLimit = nil }
+            if case .otherApps? = bitsLimit {
+                bitsLimit = nil
+                outputBits = 0
+            }
             exclusiveWaits = false
             exclusiveNote = nil
             return

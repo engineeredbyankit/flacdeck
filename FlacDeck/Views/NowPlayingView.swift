@@ -151,76 +151,6 @@ struct LargeArtwork: View {
     }
 }
 
-/// The songs after this one. Drag to reorder, Delete or the x to take one out, double-click
-/// (or Play Now) to jump to it.
-struct UpNextList: View {
-    var fillsHeight = false
-    @Environment(PlayerController.self) private var player
-    @Environment(UIState.self) private var ui
-    @Environment(PlaylistModel.self) private var playlists
-    @Environment(LibraryModel.self) private var library
-    @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
-
-    private let rowHeight: CGFloat = 52
-
-    var body: some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
-        let upcoming = player.upNext
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Up Next")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.text)
-                if let source = PlaySource.name(player.context, playlists: playlists, library: library) {
-                    Text("Playing from \(source)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.secondaryText)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if !upcoming.isEmpty {
-                    Text(upcoming.count == 1 ? "1 song" : "\(upcoming.count) songs")
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.secondaryText)
-                    Button("Save as Playlist") {
-                        ui.saveUpNextRequest += 1
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.secondaryText)
-                    .disabled(!upcoming.contains(where: \.track.isInLibrary))
-                    .help("Save these songs as a playlist, in this order")
-                    Button("Clear") {
-                        player.clearUpNext()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.secondaryText)
-                    .help("Take every song after this one out of the queue")
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
-            if upcoming.isEmpty {
-                Text(player.repeatMode == .one ? "This song repeats." : "Nothing after this song. Use Play Next or Add to Queue on any song.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.secondaryText)
-                    .padding(.horizontal, 8)
-                    .padding(.top, 6)
-            } else {
-                UpNextSongs(entries: upcoming, rowHeight: rowHeight) { entry in
-                    UpNextRow(entry: entry) {
-                        player.removeFromUpNext([entry.id])
-                    }
-                }
-                .frame(height: fillsHeight ? nil : min(CGFloat(upcoming.count), 4.5) * rowHeight + 4)
-                .frame(maxHeight: fillsHeight ? .infinity : nil)
-            }
-        }
-    }
-}
-
 /// Where the music plays from: "Late Night Phere", "All Songs".
 enum PlaySource {
     static func name(_ context: PlayContext?, playlists: PlaylistModel, library: LibraryModel) -> String? {
@@ -266,6 +196,7 @@ struct UpNextSongs<Row: View>: View {
             .onMove { offsets, destination in
                 player.moveUpNext(fromOffsets: offsets, toOffset: destination)
             }
+            UpNextMore()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -301,52 +232,20 @@ struct UpNextSongs<Row: View>: View {
     }
 }
 
-struct UpNextRow: View {
-    let entry: QueueEntry
-    let onRemove: () -> Void
-    @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
+/// The end of a long Up Next: how many songs come after the ones shown.
+struct UpNextMore: View {
+    @Environment(PlayerController.self) private var player
 
     var body: some View {
-        let palette = Palette(scheme, glass: settings.isGlass)
-        HStack(spacing: 12) {
-            ArtworkView(track: entry.track, size: 40, cornerRadius: 6)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(entry.track.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
-                Text(entry.track.displayArtist)
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            FormatLabel(track: entry.track)
-            ZStack(alignment: .trailing) {
-                Text(Format.time(entry.track.duration))
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.secondaryText)
-                    .opacity(hovering ? 0 : 1)
-                if hovering {
-                    Button {
-                        onRemove()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(palette.secondaryText)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Remove from Up Next")
-                }
-            }
-            .frame(width: 38, alignment: .trailing)
+        let more = player.upNextCount - PlayerController.upNextShown
+        if more > 0 {
+            Text(more == 1 ? "and 1 more song" : "and \(more.formatted()) more songs")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
         }
-        .padding(.horizontal, 4)
-        .frame(height: 50)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
     }
 }

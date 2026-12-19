@@ -299,7 +299,7 @@ private struct GalleryUpNext: View {
 
     var body: some View {
         let palette = Palette(scheme)
-        let upcoming = player.upNext
+        let upcoming = player.upNextStart
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -322,7 +322,7 @@ private struct GalleryUpNext: View {
                 .buttonStyle(GalleryTextButtonStyle())
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(palette.secondaryText)
-                if let line = line(upcoming.count) {
+                if let line = line(player.upNextCount) {
                     Text(line)
                         .font(.system(size: 12))
                         .foregroundStyle(palette.secondaryText)

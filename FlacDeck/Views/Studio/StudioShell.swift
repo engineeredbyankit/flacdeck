@@ -56,6 +56,7 @@ struct StudioShell: View {
         }
         .background {
             WindowConfigurator { window in
+                guard hostWindow.window !== window else { return }
                 hostWindow.window = window
                 // The look was picked while the window was in full screen already.
                 if window.styleMask.contains(.fullScreen), !isFullScreen {
@@ -258,7 +259,6 @@ private struct StudioTopBar: View {
     @Environment(SleepTimer.self) private var sleepTimer
     @Environment(\.colorScheme) private var scheme
     @FocusState private var searchFocused: Bool
-    @State private var gaveFocusBack = false
 
     var body: some View {
         @Bindable var ui = ui
@@ -303,19 +303,9 @@ private struct StudioTopBar: View {
         .padding(.top, 14)
         .padding(.bottom, 12)
         .onChange(of: ui.searchFocusRequest) {
-            gaveFocusBack = true
             searchFocused = true
         }
-        // A new window puts the cursor in its first text field, and Space would type there
-        // instead of playing. Only a click or ⌘F should.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            guard !gaveFocusBack else { return }
-            DispatchQueue.main.async {
-                guard !gaveFocusBack, searchFocused else { return }
-                gaveFocusBack = true
-                searchFocused = false
-            }
-        }
+        .startsWithoutCursor($searchFocused)
     }
 }
 

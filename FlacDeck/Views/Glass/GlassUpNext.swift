@@ -13,8 +13,7 @@ struct GlassUpNext: View {
     private let ink = Palette(.light, glass: true)
 
     var body: some View {
-        let upcoming = player.upNext
-        let places = Dictionary(uniqueKeysWithValues: upcoming.enumerated().map { ($0.element.id, $0.offset + 1) })
+        let upcoming = player.upNextStart
         VStack(alignment: .leading, spacing: 10) {
             header(upcoming)
                 .padding(.horizontal, 18)
@@ -27,7 +26,7 @@ struct GlassUpNext: View {
                     .padding(.bottom, 12)
             } else {
                 UpNextSongs(entries: upcoming, rowHeight: 54) { entry in
-                    GlassUpNextRow(entry: entry, place: places[entry.id] ?? 0) {
+                    GlassUpNextRow(entry: entry, place: (upcoming.firstIndex { $0.id == entry.id } ?? 0) + 1) {
                         player.removeFromUpNext([entry.id])
                     }
                 }
@@ -71,7 +70,7 @@ struct GlassUpNext: View {
             }
             .buttonStyle(SilverCapsuleStyle())
             .frame(minHeight: 28)
-            let line = sourceLine(upcoming.count)
+            let line = sourceLine(player.upNextCount)
             if !line.isEmpty {
                 Text(line)
                     .font(.system(size: 12))

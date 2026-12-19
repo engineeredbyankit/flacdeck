@@ -65,8 +65,9 @@ struct RootView: View {
             .onChange(of: ui.renamingPlaylist) {
                 renameText = ui.renamingPlaylist.flatMap { playlists.playlist(id: $0)?.name } ?? ""
             }
-            .onChange(of: ui.sidebar) {
-                ui.searchText = ""
+            // A window opened later starts without this one's search.
+            .onDisappear {
+                ui.endSearch()
             }
             .onChange(of: ui.isSearching) {
                 showSearchResults()
