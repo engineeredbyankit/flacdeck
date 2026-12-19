@@ -161,6 +161,10 @@ final class ThemeModel {
     @ObservationIgnored private var path: String?
     @ObservationIgnored private var cache: [String: CoverTint] = [:]
     @ObservationIgnored private var plain = Set<String>()
+    /// How much is missing from full opacity: nothing while the color fades in, after that a hair.
+    private var hair = 0.0
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    private static let fade = 0.5
 
     func update(for track: Track?) {
         guard let track else {
@@ -197,15 +201,31 @@ final class ThemeModel {
 
     private func set(_ newTint: CoverTint?) {
         guard newTint != tint else { return }
-        withAnimation(.easeInOut(duration: 0.5)) {
+        withAnimation(.easeInOut(duration: Self.fade)) {
             tint = newTint
+            hair = 0
         }
         onTintChange?()
+        settle()
+    }
+
+    /// Gives everything its color once more when the fade is over. macOS can lose track of an icon
+    /// or a name (seen in 27.2 after the window was resized during a fade): it draws the first step
+    /// of every fade after that and not the others, and the icon stayed in the last song's color.
+    /// The very same color would draw nothing new, so it's a hair less opaque.
+    private func settle() {
+        settling?.cancel()
+        settling = Task {
+            try? await Task.sleep(for: .seconds(Self.fade + 0.05))
+            if !Task.isCancelled {
+                hair = 1 / 2048
+            }
+        }
     }
 
     /// The cover's color for this appearance, if the cover has one.
     func coverColor(for scheme: ColorScheme) -> Color? {
-        tint.map { (scheme == .dark ? $0.onDark : $0.onLight).color }
+        tint.map { (scheme == .dark ? $0.onDark : $0.onLight).color.opacity(1 - hair) }
     }
 
     /// The accent: silver, or the cover's color when the setting asks for it and the cover has one.
@@ -213,7 +233,7 @@ final class ThemeModel {
         if settings.usesCoverColors, let color = coverColor(for: scheme) {
             return color
         }
-        return Palette(scheme, glass: settings.isGlass).silver
+        return Palette(scheme, glass: settings.isGlass).silver.opacity(1 - hair)
     }
 
     /// The silver accent as the widget needs it: one color for black, one for silver.
