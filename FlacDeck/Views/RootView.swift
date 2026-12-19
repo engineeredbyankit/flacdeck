@@ -17,6 +17,9 @@ struct RootView: View {
     @State private var upNextLeftOut = 0
     @State private var renameText = ""
     @State private var hostWindow = HostWindow()
+    /// Another number makes the look's shell anew. The open pages stay: they live in UIState.
+    @State private var shellVersion = 0
+    @State private var changedInFullScreen = false
 
     var body: some View {
         @Bindable var ui = ui
@@ -139,8 +142,17 @@ struct RootView: View {
             case .studio: StudioShell()
             }
         }
+        .id(shellVersion)
         .onChange(of: settings.look) {
             hostWindow.keepSize()
+            changedInFullScreen = hostWindow.window?.styleMask.contains(.fullScreen) ?? false
+        }
+        // A look picked in full screen doesn't get its toolbar back when the window leaves full
+        // screen: macOS took the toolbar over from the look before. Made anew, it does.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
+            guard changedInFullScreen, note.object as? NSWindow === hostWindow.window else { return }
+            changedInFullScreen = false
+            shellVersion += 1
         }
     }
 

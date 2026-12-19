@@ -45,7 +45,7 @@ volume <0 to 1>|mute | macvolume <0 to 1> | macmute on|off | pick <n> | sleep <m
 scrolltest | shot [name] | realshot [name] | lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists
 playlist new <name> | add <id> <count> | delete <id> | play <id>
 widget | widget restart | widget cmd|run <message> | watch on|off
-window close|status|tables|settings|sidebar|about|mini|drops | openurl <url> | openfiles <path>[|<path>…]
+window close|status|tables|settings|sidebar|about|mini|fullscreen|drops | openurl <url> | openfiles <path>[|<path>…]
 ```
 
 `openurl flacdeck://open` does what a click on the widget does (try it after `window close`). `macvolume 0.3` and `macmute on` change the Mac's volume the way the keys do, and the volume bar should follow. `pick 4` plays the first 4 songs of All Songs the way Play does on a selection of 4. `widget` prints what the widget reads. `widget cmd toggle` runs a widget command directly, and `widget run toggle` goes the way a widget button does and logs how long it took. Messages: `toggle`, `next`, `previous`, `shuffle`, `repeat`, `seek:0.5` (0 to 1) and `playlist:<id>`.

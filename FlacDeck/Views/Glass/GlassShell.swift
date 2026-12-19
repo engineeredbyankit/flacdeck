@@ -42,6 +42,12 @@ struct GlassShell: View {
         .onChange(of: ui.searchFocusRequest) {
             showSearch(sidebar)
         }
+        .onAppear {
+            // The look was picked while the window was in full screen already.
+            if #available(macOS 15, *), hostWindow.window?.styleMask.contains(.fullScreen) == true {
+                fullScreenTopSpace = 52
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
             guard #available(macOS 15, *), let window = note.object as? NSWindow, window === hostWindow.window else { return }
             // Still in a window here: the title bar and toolbar take what the content doesn't.

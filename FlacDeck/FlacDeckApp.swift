@@ -131,6 +131,11 @@ enum MainWindow {
         DebugLog.log("size: asked \(Int(size.width))x\(Int(size.height)), window \(Int(window.frame.width))x\(Int(window.frame.height))")
     }
 
+    /// Debug command `window fullscreen`.
+    static func toggleFullScreenForDebug() {
+        windows.allObjects.first?.toggleFullScreen(nil)
+    }
+
     /// Debug command `window mini`: opens the mini player, as the toolbar button does.
     static func openMiniForDebug() {
         openWindow?(id: "mini")

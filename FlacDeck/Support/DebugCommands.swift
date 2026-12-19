@@ -16,7 +16,7 @@ import Foundation
 ///     view albums|artists | album <title> | artist <name> | volume <0-1>|mute | macvolume <0-1> | macmute on|off | pick <n> | sleep <minutes>|song|off|status
 ///     upnext | upnext move <from> <to> | upnext remove <index> | upnext clear | upnext add|next <title words> | shot [name]
 ///     lyrics [download|missing|verify|deleteall|probe <text>] | history | playlists | widget [restart|cmd <command>] | watch on|off
-///     window close|status|tables|settings|sidebar|about|mini|drops | openurl <url> | openfiles <path>[|<path>…]
+///     window close|status|tables|settings|sidebar|about|mini|fullscreen|drops | openurl <url> | openfiles <path>[|<path>…]
 ///     folders | addfolder <path> | removefolder <path> | checkfolders | exclusive on|off | mem | quit
 ///     silence <seconds> | appname <bundle ID or -> [pid] | fixedvolume on|off
 ///     searchbench <text> | recentbench | playlist pathadd <id> <path> | playlist import <file> | playlist export <id> <file> | dithertest | favorite current|<title words>|list | info current|<title words>|off | replaygain off|track|album | capture start|<file> | silent on|off | output mac|<name> | testoutput on|off | eq off|<10 gains> [<bass> <treble>] | crossfade <seconds> | gainscan [stop] | compare <file>|<reference WAV> | mouse <window title>|<x> <y> [<to x> <to y>] [double] | keys <window title>|<text> | import lyrics <title words>|<file> | import eq <file>[|<file>…]
@@ -305,6 +305,10 @@ final class DebugCommands {
             }
             if argument == "mini" {
                 MainWindow.openMiniForDebug()
+            }
+            if argument == "fullscreen" {
+                // In or out of full screen, like the green button.
+                MainWindow.toggleFullScreenForDebug()
             }
             if argument == "drops" {
                 // Which windows take files dragged from Finder (MusicDrop). SwiftUI puts a
