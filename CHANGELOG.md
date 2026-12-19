@@ -19,7 +19,7 @@ What changed in each version of FlacDeck. The DMGs are on the [Releases](https:/
 - Selected songs have the same soft highlight in every list, and their names are easy to read in light mode too
 - Long lines of synced lyrics aren't cut off at the end while they're sung
 - Every song's lyrics start at the top. They used to stay where the last song's were scrolled to, until the first line was sung
-- Tiling, zooming or resizing the window in the moment the next song starts can't make FlacDeck quit anymore
+- Tiling, zooming or resizing the window in the moment the song or the page changes can't make FlacDeck quit anymore
 - Artist and album pages scroll as a whole, so there's room for more songs, and songs fade out before they get to the player bar
 - Home doesn't show a playlist and the folder with the same name next to each other
 - Save… in Up Next is now called Save as Playlist

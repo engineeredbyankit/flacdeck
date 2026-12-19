@@ -103,6 +103,7 @@ enum MainWindow {
         if !windows.contains(window) {
             windows.add(window)
             settleBeforeResizes(window)
+            _ = quietsLeavingLists
         }
     }
 
@@ -120,6 +121,24 @@ enum MainWindow {
         }
         resizeGuards.setObject(observation, forKey: window)
     }
+
+    /// When a list goes away while its window is being resized, like when the page changes as the
+    /// window still glides into a tile, macOS asks the list for its rows once more. SwiftUI has let
+    /// go of them by then and stops the app. So the end of a resize only counts for a list when it's
+    /// the window's end too.
+    private static let quietsLeavingLists: Void = {
+        let selector = #selector(NSView.viewDidEndLiveResize)
+        guard let method = class_getInstanceMethod(NSTableView.self, selector),
+              method != class_getInstanceMethod(NSView.self, selector) else { return }
+        typealias Function = @convention(c) (NSTableView, Selector) -> Void
+        let original = unsafeBitCast(method_getImplementation(method), to: Function.self)
+        let replacement: @convention(block) (NSTableView) -> Void = { table in
+            if table.window?.inLiveResize != true {
+                original(table, selector)
+            }
+        }
+        method_setImplementation(method, imp_implementationWithBlock(replacement))
+    }()
 
     static func remember(_ action: OpenWindowAction) {
         openWindow = action
