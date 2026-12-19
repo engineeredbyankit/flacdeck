@@ -18,13 +18,13 @@ struct GalleryTopBar: View {
     /// With room for it the search field always shows; else it's a button that opens the field
     /// in the place of the buttons next to it. The tabs stay whole either way.
     private var showsField: Bool { width >= 860 }
-    private var tabGap: CGFloat { width >= 860 ? 20 : (width >= 760 ? 18 : 13) }
+    private var tabGap: CGFloat { width >= 860 ? 20 : (width >= 760 ? 18 : (width >= 690 ? 13 : 9)) }
     private var tabSize: CGFloat { width >= 760 ? 14 : 13 }
 
     var body: some View {
         HStack(spacing: 0) {
             BrandLogo(size: width >= 760 ? 28 : 24)
-                .padding(.trailing, width >= 760 ? 20 : 13)
+                .padding(.trailing, width >= 760 ? 20 : (width >= 690 ? 13 : 10))
                 .allowsHitTesting(false)
             tabRow
             Spacer(minLength: width >= 860 ? 18 : 10)
