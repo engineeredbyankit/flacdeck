@@ -131,10 +131,20 @@ struct LyricsLines: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var scheme
+    @State private var height: CGFloat = 0
+
+    /// How much the sung line grows.
+    private static let growth: CGFloat = 1.1
+    /// Where it stands: about a third from the top.
+    private static let place: CGFloat = 0.35
+
+    /// The line that's sung. A quarter second early, so it lights up as it's sung, not after.
+    private var currentLine: Int? {
+        lyrics.index(at: player.position + 0.25)
+    }
 
     var body: some View {
-        // A quarter second early, so a line lights up as it's sung, not after.
-        let current = lyrics.index(at: player.position + 0.25)
+        let current = currentLine
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: (lyrics.synced ? 14 : 8) * size / 22) {
@@ -144,8 +154,12 @@ struct LyricsLines: View {
                             .tracking(-0.25)
                             .foregroundStyle(style(for: line, current: current))
                             // The sung line grows a little, without moving the others.
-                            .scaleEffect(lyrics.synced && line.id == current ? 1.1 : 1, anchor: .leading)
+                            .scaleEffect(lyrics.synced && line.id == current ? Self.growth : 1, anchor: .leading)
                             .animation(.smooth(duration: 0.3), value: current)
+                            // Room for that, so a long line isn't cut off at the end.
+                            .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                                lyrics.synced ? width / Self.growth : width
+                            }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -164,12 +178,25 @@ struct LyricsLines: View {
             .onChange(of: current) { _, newValue in
                 guard let newValue else { return }
                 withAnimation(.smooth(duration: 0.45)) {
-                    proxy.scrollTo(newValue, anchor: UnitPoint(x: 0, y: 0.35))
+                    proxy.scrollTo(newValue, anchor: UnitPoint(x: 0, y: Self.place))
                 }
             }
             .onAppear {
                 if let current {
-                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35))
+                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: Self.place))
+                }
+            }
+            // More or less room (the window, or Up Next opens and closes): the sung line stays at
+            // its place in the new height. That one comes at once, the list takes a moment to get
+            // there, and the line goes along.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .task(id: height) {
+                let start = Date.now
+                while !Task.isCancelled, start.timeIntervalSinceNow > -0.5 {
+                    if let line = currentLine {
+                        proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: Self.place))
+                    }
+                    try? await Task.sleep(for: .milliseconds(8))
                 }
             }
         }
