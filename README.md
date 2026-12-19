@@ -1,15 +1,18 @@
+<img alt="FlacDeck's logo" src="docs/screenshots/logo.png" width="112">
+
 # FlacDeck
 
 A free and open source FLAC player for the Mac.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/now-playing-dark.png">
-  <img alt="FlacDeck's Now Playing page with synced lyrics" src="docs/screenshots/now-playing-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/glass-home-dark.png">
+  <img alt="FlacDeck's Home page in the Liquid Glass look" src="docs/screenshots/glass-home-light.png">
 </picture>
 
 <p>
-  <img alt="FlacDeck's Home page" src="docs/screenshots/home.png" width="49%">
-  <img alt="Now Playing in pure black" src="docs/screenshots/now-playing-black.png" width="49%">
+  <img alt="Now Playing in Liquid Glass, with synced lyrics and Up Next" src="docs/screenshots/glass-now-playing.png" width="32%">
+  <img alt="The Gallery look, with the player on the left" src="docs/screenshots/gallery.png" width="32%">
+  <img alt="The Studio look, with the player on the right" src="docs/screenshots/studio.png" width="32%">
 </p>
 
 I keep all my music as FLAC files in folders, and I wanted a Mac player that works the way Poweramp does on Android: browse by folder, play the files bit-perfect, and look good doing it. I couldn't find one I liked, so I made FlacDeck.
