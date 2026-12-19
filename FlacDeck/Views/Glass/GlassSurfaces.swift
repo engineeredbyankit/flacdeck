@@ -231,6 +231,28 @@ struct GlassActionStyle: ButtonStyle {
     }
 }
 
+/// A sign on a small round plate, like the buttons on a silver card.
+struct SilverDisc: ViewModifier {
+    var isPressed = false
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(Color(hex: 0x17181B))
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(isPressed ? 0.25 : 0.48)))
+            .overlay(Circle().strokeBorder(.white.opacity(0.65), lineWidth: 1))
+            .contentShape(Circle())
+    }
+}
+
+struct SilverDiscStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(SilverDisc(isPressed: configuration.isPressed))
+    }
+}
+
 /// A small button on a silver card.
 struct SilverCapsuleStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

@@ -1,24 +1,54 @@
 import SwiftUI
 
 /// Up Next on brushed silver: the next song large, the ones after it numbered. Drag to reorder,
-/// Delete or the x to take one out, double-click (or Play Now) to jump to it.
+/// Delete or the x to take one out, double-click (or Play Now) to jump to it. Minimized, it's a
+/// slim bar with the next song.
 struct GlassUpNext: View {
     /// The card is as high as its songs need, up to this.
     let maxHeight: CGFloat
+    let isMinimized: Bool
+    @Environment(AppSettings.self) private var settings
     @Environment(PlayerController.self) private var player
     @Environment(UIState.self) private var ui
     @Environment(PlaylistModel.self) private var playlists
     @Environment(LibraryModel.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let ink = Palette(.light, glass: true)
+    private static let barHeight: CGFloat = 58
 
     var body: some View {
         let upcoming = player.upNextStart
+        let cardHeight = upcoming.isEmpty ? nil : min(maxHeight, 182 + CGFloat(upcoming.count - 1) * 54)
+        let cornerRadius: CGFloat = isMinimized ? 17 : 20
+        // The card keeps its height while it opens and closes, and what doesn't fit is cut off.
+        ZStack(alignment: .top) {
+            if isMinimized {
+                bar(upcoming.first?.track)
+                    .transition(Self.barFade)
+            } else {
+                card(upcoming)
+                    .frame(height: cardHeight)
+                    .transition(Self.cardFade)
+            }
+        }
+        .frame(height: isMinimized ? Self.barHeight : cardHeight, alignment: .top)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .silverCard(cornerRadius: cornerRadius)
+    }
+
+    // One is gone before the other is there, so their words never lie on top of each other.
+    static let cardFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)),
+                                                   removal: .opacity.animation(.easeOut(duration: 0.16)))
+    static let barFade = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.14)),
+                                                  removal: .opacity.animation(.easeOut(duration: 0.1)))
+
+    private func card(_ upcoming: [QueueEntry]) -> some View {
         VStack(alignment: .leading, spacing: upcoming.isEmpty ? 10 : 0) {
             header(upcoming)
                 .padding(.horizontal, 18)
             if upcoming.isEmpty {
-                Text(player.repeatMode == .one ? "This song repeats." : "Nothing after this song. Use Play Next or Add to Queue on any song.")
+                Text(player.repeatMode == .one ? emptyLine : "\(emptyLine) Use Play Next or Add to Queue on any song.")
                     .font(.system(size: 13))
                     .foregroundStyle(ink.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -35,29 +65,83 @@ struct GlassUpNext: View {
         .padding(.top, 16)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: upcoming.isEmpty ? nil : min(maxHeight, 182 + CGFloat(upcoming.count - 1) * 54))
-        .silverCard(cornerRadius: 20)
+    }
+
+    /// The next song and nothing more. A click anywhere opens the card again.
+    private func bar(_ next: Track?) -> some View {
+        Button {
+            setMinimized(false)
+        } label: {
+            HStack(spacing: 11) {
+                if let next {
+                    ArtworkView(track: next, size: 38, cornerRadius: 7)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Up Next")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(ink.on)
+                    // One text, so a long title takes the artist's room first.
+                    let title = Text(next?.title ?? emptyLine)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ink.text)
+                    let artist = Text(next?.displayArtist ?? "")
+                        .font(.system(size: 12))
+                        .foregroundStyle(ink.secondaryText)
+                    Text("\(title)  \(artist)")
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up")
+                    .modifier(SilverDisc())
+            }
+            .padding(.leading, next == nil ? 18 : 10)
+            .padding(.trailing, 15)
+            .frame(height: Self.barHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Show Up Next")
+        .accessibilityLabel("Show Up Next")
+        .accessibilityValue(next.map { "\($0.title), \($0.displayArtist)" } ?? emptyLine)
+    }
+
+    private func setMinimized(_ isOn: Bool) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) {
+            settings.upNextMinimized = isOn
+        }
+    }
+
+    private var emptyLine: String {
+        player.repeatMode == .one ? "This song repeats." : "Nothing after this song."
     }
 
     private func header(_ upcoming: [QueueEntry]) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 6) {
-                Text("Up Next")
-                    .font(.system(size: 18, weight: .bold))
-                    .tracking(-0.2)
-                    .foregroundStyle(ink.text)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if !upcoming.isEmpty {
-                    Button("Save as Playlist") {
-                        ui.saveUpNextRequest += 1
+            // In a small window the two buttons are in a menu.
+            ViewThatFits(in: .horizontal) {
+                titleRow {
+                    if !upcoming.isEmpty {
+                        saveButton(upcoming)
+                            .help("Save these songs as a playlist, in this order")
+                        clearButton
+                            .help("Take every song after this one out of the queue")
                     }
-                    .disabled(!upcoming.contains(where: \.track.isInLibrary))
-                    .help("Save these songs as a playlist, in this order")
-                    Button("Clear") {
-                        player.clearUpNext()
+                }
+                titleRow {
+                    if !upcoming.isEmpty {
+                        Menu {
+                            saveButton(upcoming)
+                            clearButton
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .accessibilityLabel("Up Next options")
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(SilverDiscStyle())
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("Save these songs as a playlist, or clear them")
                     }
-                    .help("Take every song after this one out of the queue")
                 }
             }
             .buttonStyle(SilverCapsuleStyle())
@@ -70,6 +154,41 @@ struct GlassUpNext: View {
                     .lineLimit(1)
                     .help(line)
             }
+        }
+    }
+
+    private func titleRow(@ViewBuilder buttons: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            Text("Up Next")
+                .font(.system(size: 18, weight: .bold))
+                .tracking(-0.2)
+                .foregroundStyle(ink.text)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            buttons()
+            if settings.showLyrics {
+                Button {
+                    setMinimized(true)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .buttonStyle(SilverDiscStyle())
+                .help("Minimize Up Next, so the lyrics have the whole height")
+                .accessibilityLabel("Minimize Up Next")
+            }
+        }
+    }
+
+    private func saveButton(_ upcoming: [QueueEntry]) -> some View {
+        Button("Save as Playlist") {
+            ui.saveUpNextRequest += 1
+        }
+        .disabled(!upcoming.contains(where: \.track.isInLibrary))
+    }
+
+    private var clearButton: some View {
+        Button("Clear") {
+            player.clearUpNext()
         }
     }
 

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Now Playing in the Liquid Glass look: the cover with the controls under it, large lyrics, and
 /// Up Next on a silver card. In a wide window all three stand side by side, otherwise the lyrics
-/// are above Up Next.
+/// are above Up Next. Minimized, it's a slim bar under the lyrics in any window.
 struct GlassNowPlaying: View {
     let track: Track
     @Environment(AppSettings.self) private var settings
@@ -18,7 +18,9 @@ struct GlassNowPlaying: View {
             let isLow = height < 600
             let side = isLow ? 148 : max(220, min(height - songHeight - GlassNowPlayingMain.controlsHeight, width * 0.40, 600))
             let column = isLow ? max(310, min(width * 0.40, 400)) : max(side, 290)
-            let threeColumns = width > 1180 && settings.showLyrics
+            // Without lyrics there's nothing to make room for.
+            let isMinimized = settings.showLyrics && settings.upNextMinimized
+            let threeColumns = width > 1180 && settings.showLyrics && !isMinimized
             HStack(alignment: .top, spacing: width < 840 ? 32 : 44) {
                 // It scrolls only when a long note or title needs more room than there is.
                 ScrollView {
@@ -31,27 +33,26 @@ struct GlassNowPlaying: View {
                 // The cover's glow reaches past the column.
                 .scrollClipDisabled()
                 .frame(width: column)
-                if threeColumns {
-                    VStack(alignment: .leading, spacing: 14) {
+                // The lyrics stay the same view wherever Up Next is, so they keep their place.
+                VStack(alignment: .leading, spacing: threeColumns ? 14 : 18) {
+                    if settings.showLyrics {
                         lyrics
-                        GlassNotice()
                     }
-                    .padding(.bottom, 24)
-                    GlassUpNext(maxHeight: height - 28)
+                    // Takes its room from the lyrics, so the controls stay where they are.
+                    GlassNotice()
+                    if !threeColumns {
+                        GlassUpNext(maxHeight: settings.showLyrics ? max(250, min(height * 0.56, 480)) : height - 28, isMinimized: isMinimized)
+                            .transition(GlassUpNext.barFade)
+                    }
+                    if !settings.showLyrics {
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.bottom, 24)
+                if threeColumns {
+                    GlassUpNext(maxHeight: height - 28, isMinimized: false)
                         .frame(width: min(width * 0.28, 440))
-                } else {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if settings.showLyrics {
-                            lyrics
-                        }
-                        // Takes its room from the lyrics, so the controls stay where they are.
-                        GlassNotice()
-                        GlassUpNext(maxHeight: settings.showLyrics ? max(250, min(height * 0.56, 480)) : height - 28)
-                        if !settings.showLyrics {
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    .padding(.bottom, 24)
+                        .transition(GlassUpNext.cardFade)
                 }
             }
             .pageEdges()

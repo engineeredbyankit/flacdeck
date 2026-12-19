@@ -251,6 +251,11 @@ final class AppSettings {
         didSet { defaults.set(showLyrics, forKey: Keys.showLyrics) }
     }
 
+    /// Now Playing in Liquid Glass: Up Next is a slim bar, so the lyrics have the whole height.
+    var upNextMinimized: Bool {
+        didSet { defaults.set(upNextMinimized, forKey: Keys.upNextMinimized) }
+    }
+
     /// Ask lrclib.net when a song has no lyrics of its own.
     var lyricsOnline: Bool {
         didSet { defaults.set(lyricsOnline, forKey: Keys.lyricsOnline) }
@@ -277,6 +282,7 @@ final class AppSettings {
         static let themeButton = "showThemeButton"
         static let folderLayout = "folderLayout"
         static let showLyrics = "showLyrics"
+        static let upNextMinimized = "upNextMinimized"
         static let lyricsOnline = "lyricsOnline"
         static let watchFolder = "watchFolder"
         static let exclusiveMode = "exclusiveMode"
@@ -302,6 +308,7 @@ final class AppSettings {
         showThemeButton = stored.object(forKey: Keys.themeButton) as? Bool ?? true
         folderLayout = FolderLayout(rawValue: stored.string(forKey: Keys.folderLayout) ?? "") ?? .grid
         showLyrics = stored.object(forKey: Keys.showLyrics) as? Bool ?? true
+        upNextMinimized = stored.bool(forKey: Keys.upNextMinimized)
         lyricsOnline = stored.object(forKey: Keys.lyricsOnline) as? Bool ?? true
         watchFolder = stored.object(forKey: Keys.watchFolder) as? Bool ?? true
         exclusiveMode = stored.object(forKey: Keys.exclusiveMode) as? Bool ?? false
