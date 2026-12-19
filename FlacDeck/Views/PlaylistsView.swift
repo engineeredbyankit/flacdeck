@@ -107,7 +107,7 @@ struct PlaylistMenu: View {
             app.exportPlaylist(id)
         }
         Button("Rename…") {
-            ui.renamingPlaylist = id
+            ui.askToRename(playlist: id, named: playlists.playlist(id: id)?.name ?? "")
         }
         Button("Delete Playlist…", role: .destructive) {
             ui.deletingPlaylist = id

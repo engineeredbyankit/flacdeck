@@ -69,6 +69,15 @@ final class UIState {
     /// The playlist being renamed or deleted. RootView asks.
     var renamingPlaylist: Int64?
     var deletingPlaylist: Int64?
+    /// What's in the Rename dialog's field.
+    var renameText = ""
+
+    /// Opens the Rename dialog. The old name goes in first: then it's selected when the dialog
+    /// opens, and typing replaces it.
+    func askToRename(playlist id: Int64, named name: String) {
+        renameText = name
+        renamingPlaylist = id
+    }
     /// Bumped to move keyboard focus to the search field.
     var searchFocusRequest = 0
     /// Bumped to scroll the song lists to the playing song. Use `requestReveal()`.

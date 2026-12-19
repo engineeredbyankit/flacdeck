@@ -15,7 +15,6 @@ struct RootView: View {
     @State private var upNextName = ""
     @State private var upNextPaths: [String] = []
     @State private var upNextLeftOut = 0
-    @State private var renameText = ""
     @State private var hostWindow = HostWindow()
     /// Another number makes the look's shell anew. The open pages stay: they live in UIState.
     @State private var shellVersion = 0
@@ -61,9 +60,6 @@ struct RootView: View {
             }
             .onChange(of: ui.newPlaylistRequest) {
                 startNewPlaylist()
-            }
-            .onChange(of: ui.renamingPlaylist) {
-                renameText = ui.renamingPlaylist.flatMap { playlists.playlist(id: $0)?.name } ?? ""
             }
             // A window opened later starts without this one's search.
             .onDisappear {
@@ -111,10 +107,10 @@ struct RootView: View {
                 Text(ui.importReport?.message ?? "")
             }
             .alert("Rename Playlist", isPresented: renaming) {
-                TextField("Name", text: $renameText)
+                TextField("Name", text: $ui.renameText)
                 Button("Rename") {
                     if let id = ui.renamingPlaylist {
-                        playlists.rename(id, to: renameText)
+                        playlists.rename(id, to: ui.renameText)
                     }
                 }
                 Button("Cancel", role: .cancel) {}
