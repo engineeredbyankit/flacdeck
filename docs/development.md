@@ -25,6 +25,7 @@ A song of a CUE sheet is a row of its own in the library, with the path `Album.f
 2. Add the version to `CHANGELOG.md`, and change "What's new" in the README to it.
 3. `sh tools/make-dmg.sh`. It makes `dist/FlacDeck-<version>.dmg` and `dist/appcast.xml`.
 4. On GitHub, make a release with the tag `<version>` (just the number, like `1.2`), attach both files as they are and keep "Set as the latest release" on.
+5. In [homebrew-tap](https://github.com/engineeredbyankit/homebrew-tap), change `version` and `sha256` in `Casks/flacdeck.rb`. `shasum -a 256 dist/FlacDeck-<version>.dmg` prints the checksum.
 
 FlacDeck reads `appcast.xml` from `releases/latest/download/`, so the release marked latest is what everyone gets offered. The appcast links the DMG under the tag, which is why the tag has to be the version exactly.
 

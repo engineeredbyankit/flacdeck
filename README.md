@@ -64,6 +64,14 @@ Everything that changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 4. FlacDeck uses the `Flac Music` folder in your Documents if there is one. Otherwise it asks you to pick your music folder. You can add more folders later in Settings → Library.
 5. For the widget, right-click the desktop, choose Edit Widgets and search for FlacDeck.
 
+If you use [Homebrew](https://brew.sh), this does steps 1 and 2:
+
+```sh
+brew install --cask engineeredbyankit/tap/flacdeck
+```
+
+Press `y` when it asks if you trust it, then go on with step 3.
+
 From 1.1, FlacDeck updates itself. On the second launch it asks if it should check for updates by itself, and FlacDeck → Check for Updates… checks right away. When there's a new version it asks before installing it, and an update installed this way doesn't need the Open Anyway step. 1.0 can't update itself, so if you have it, download the newest DMG once by hand (step 3 may come up once more).
 
 FlacDeck needs a Mac with Apple silicon and macOS 14 or later, and Liquid Glass needs macOS 26. I use it and test it on the latest macOS, so if something looks off on 14 or 15, please open an issue.
