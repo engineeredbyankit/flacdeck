@@ -2,7 +2,7 @@
 
 # FlacDeck
 
-A free and open source FLAC player for the Mac.
+A free and open source FLAC and hi-res music player for the Mac. Get it at [engineeredbyankit.in/app/flacdeck](https://engineeredbyankit.in/app/flacdeck/).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/glass-home-dark.png">
@@ -58,7 +58,7 @@ Everything that changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
-1. Download the newest `FlacDeck-<version>.dmg` from [Releases](https://github.com/engineeredbyankit/flacdeck/releases).
+1. Download the newest `FlacDeck-<version>.dmg` from [FlacDeck's page](https://engineeredbyankit.in/app/flacdeck/) or from [Releases](https://github.com/engineeredbyankit/flacdeck/releases).
 2. Open it and drag FlacDeck onto Applications.
 3. The first time, macOS won't open it because it isn't notarized by Apple. Go to System Settings → Privacy & Security, scroll down and click Open Anyway. After that it opens normally.
 4. FlacDeck uses the `Flac Music` folder in your Documents if there is one. Otherwise it asks you to pick your music folder. You can add more folders later in Settings → Library.
